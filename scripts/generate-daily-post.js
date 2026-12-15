@@ -1055,7 +1055,7 @@ ARTICLE CONTEXT:
 - Title: "${generatedArticle.title}"
 - Summary/Description: "${generatedArticle.desc}"
 - Key Topic & Metaphor: "${generatedArticle.primary_keyword || generatedArticle.tag}"
-- Article Excerpt: "${(generatedArticle.body || '').replace(/<[^>]+>/g, ' ').slice(0, 900).trim()}..."
+- Article Excerpt: "${(generatedArticle.body || '').replace(/<[^>]+>/g, ' ').slice(0, 400).trim()}..."
 
 STRICT VISUAL DIRECTION & CONSTRAINTS:
 1. Resonate Directly with Content: The artwork MUST visually express the specific topic, metaphor, and title of this post in a tangible, symbolic form (e.g. if the post is about energy cycles, show rhythmic oscillating sculptural waveforms; if about structural freedom, show an elegant architectural framework).
