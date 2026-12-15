@@ -6,7 +6,7 @@ const https = require('https');
 const rawApiKey = (process.env.GEMINI_API_KEY || '').trim();
 const GEMINI_API_KEY = rawApiKey.replace(/^["']|["']$/g, '').trim();
 
-if (!GEMINI_API_KEY) {
+if (!GEMINI_API_KEY && require.main === module) {
     console.error("CRITICAL ERROR: GEMINI_API_KEY is not defined in the environment.");
     console.error("-> Ensure the repository secret GEMINI_API_KEY is configured in GitHub Settings -> Secrets and variables -> Actions with a permanent Google AI Studio key (starts with 'AIza').");
     process.exit(1);
@@ -623,8 +623,200 @@ async function processAndSaveBlogImages(imageBuffer, imageSlug, blogAssetsDir) {
     return `assets/blog/${imageSlug}.webp`;
 }
 
+// Deterministic pre-publish quality-control checks (readability, SEO, links, originality, depth)
+function runProgrammaticQualityChecks(article, { diversityWindow = [], isHiggsfieldDay = false } = {}) {
+    const issues = [];
+    const warnings = [];
+    const allowedTags = ["Story Notes", "AI and Accessibility", "Lessons From Limitation", "Tools I Use", "Daily Inspiration"];
+    const allowedInternalRoots = new Set(["/story", "/services", "/speaking", "/chelloai", "/accessible-aim", "/hub", "acceptance", "skydiving", "avatar", "win-matrix"]);
+    const knownArticleIds = new Set(diversityWindow.map(p => p.id).filter(Boolean));
+    const knownSlugs = new Set(diversityWindow.map(p => p.url_slug).filter(Boolean));
+
+    const requiredFields = [
+        "title", "desc", "tag", "body", "image_prompt",
+        "meta_title", "meta_description", "url_slug", "primary_keyword",
+        "search_intent_classification", "image_alt_text",
+        "social_sharing_title", "social_sharing_description"
+    ];
+    for (const field of requiredFields) {
+        if (!article[field] || typeof article[field] !== "string" || article[field].trim().length === 0) {
+            issues.push(`Missing or empty required SEO/metadata field: "${field}".`);
+        }
+    }
+    if (article.tag && !allowedTags.includes(article.tag)) {
+        issues.push(`Invalid tag "${article.tag}". Must be one of: ${allowedTags.join(', ')}.`);
+    }
+    if (article.meta_description && article.meta_description.length > 165) {
+        warnings.push(`meta_description is ${article.meta_description.length} chars (target <= 160).`);
+    }
+
+    const body = article.body || "";
+    const plainBody = body.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    const wordCount = plainBody.split(" ").filter(Boolean).length;
+
+    if (wordCount < 900) {
+        issues.push(`Article body is too short (${wordCount} words). Target ~1,800-2,500 words for a developed, emotionally rich story.`);
+    } else if (wordCount < 1500) {
+        warnings.push(`Article body is ${wordCount} words (target ~1,800-2,500 words when appropriate).`);
+    }
+
+    // Readability & HTML hygiene
+    if (/<h1[\s>]/i.test(body)) {
+        issues.push("Body contains forbidden <h1> tag; use <h2> and <h3> only.");
+    }
+    if (/(^|\s)(\*\*[^*]+\*\*|##\s)/m.test(body)) {
+        issues.push("Body contains raw Markdown syntax instead of clean HTML.");
+    }
+    const paragraphCount = (body.match(/<p[\s>]/gi) || []).length;
+    if (paragraphCount < 6) {
+        issues.push(`Insufficient paragraph structure (${paragraphCount} <p> tags) for readable long-form storytelling.`);
+    }
+
+    // Opening cliché & generic AI intro check
+    if (/^(in today'?s fast-paced|in the modern era|when physical energy dips|struggling to bring)/i.test(plainBody)) {
+        issues.push("Opening uses a banned generic/repetitive motivational cliché.");
+    }
+
+    // Internal & external link validation
+    const hrefMatches = [...body.matchAll(/href=["']([^"']+)["']/gi)].map(m => m[1].trim());
+    const internalLinks = hrefMatches.filter(h => h.startsWith("/") || (!h.startsWith("http") && !h.startsWith("mailto:") && !h.startsWith("#")));
+    if (internalLinks.length === 0) {
+        issues.push("Article is missing at least 1 natural internal link (/story, /services, /speaking, /chelloai, /accessible-aim, /hub, or a past article ID).");
+    }
+    for (const link of internalLinks) {
+        const cleanPath = link.split("?")[0].split("#")[0];
+        if (!allowedInternalRoots.has(cleanPath) && !knownArticleIds.has(cleanPath.replace(/^\//, "")) && !knownSlugs.has(cleanPath.replace(/^\//, ""))) {
+            issues.push(`Unrecognized or invented internal link "${link}". Only use established site paths or existing article IDs.`);
+        }
+    }
+    if (hrefMatches.some(h => /marchellosciortino\.com/i.test(h))) {
+        issues.push("Internal link includes full domain name; use relative paths (e.g. '/story') instead.");
+    }
+    if (isHiggsfieldDay && !body.includes(HIGGSFIELD_AFFILIATE_URL)) {
+        issues.push(`Scheduled Higgsfield day is missing required affiliate URL: ${HIGGSFIELD_AFFILIATE_URL}.`);
+    }
+
+    // Originality & consecutive-day variety check against last 60-90 articles
+    const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const curTitle = norm(article.title);
+    const curKeyword = norm(article.primary_keyword);
+    const curOpening = norm(plainBody.slice(0, 80));
+
+    for (const prev of diversityWindow) {
+        if (curTitle && curTitle === norm(prev.title)) {
+            issues.push(`Duplicate title matches existing article "${prev.title}" (${prev.date}).`);
+            break;
+        }
+        if (curOpening && curOpening.length > 35 && curOpening === norm((prev.body || "").replace(/<[^>]+>/g, " ").trim().slice(0, 80))) {
+            issues.push(`Opening duplicates existing article "${prev.title}" (${prev.date}).`);
+            break;
+        }
+    }
+    const recent14 = diversityWindow.slice(-14);
+    for (const prev of recent14) {
+        if (curKeyword && curKeyword.length > 4 && curKeyword === norm(prev.primary_keyword)) {
+            issues.push(`Primary keyword "${article.primary_keyword}" was already used recently on ${prev.date} ("${prev.title}").`);
+            break;
+        }
+    }
+
+    // Verify story_metadata present for diversity ledger continuity
+    if (!article.story_metadata || !article.story_metadata.topic || !article.story_metadata.circumstance) {
+        issues.push("Missing structured story_metadata required for 90-article diversity tracking.");
+    }
+
+    return {
+        passed: issues.length === 0,
+        wordCount,
+        issues,
+        warnings
+    };
+}
+
+// Gemini editorial quality-control review before publishing (fail-closed)
+async function runEditorialQualityReview(article, diversityLedger, activeTextModel) {
+    const reviewPrompt = `You are the strict managing editor performing a pre-publish quality-control review for Marchello Sciortino's daily blog.
+Review the draft article below against ALL 8 quality standards and decide whether it PASSES or FAILS.
+
+DRAFT ARTICLE:
+- Title: "${article.title}"
+- Tag: "${article.tag}"
+- Primary Keyword: "${article.primary_keyword}"
+- Meta Description: "${article.meta_description}"
+- Story Metadata: ${JSON.stringify(article.story_metadata || {})}
+- HTML Body:
+${article.body}
+
+RECENT 60-90 ARTICLE DIVERSITY LEDGER:
+${diversityLedger}
+
+EVALUATE ALL 8 CRITERIA STRICTLY (score 1-10 each; any major violation or score < 7 on any criterion MUST fail):
+1. storytelling_depth: Is there a fully developed central story (characters, circumstances, emotional turning points, discoveries, meaningful conclusion, practical reflections) without repetitive filler or motivational padding?
+2. emotional_authenticity: Does it acknowledge real emotional weight honestly, avoid toxic positivity, and deliver believable, emotionally earned hope and excitement for a different version of life?
+3. originality: Is the subject, character profile, circumstance, metaphor, opening hook, and conclusion genuinely distinct from the 60-90 article Diversity Ledger (not the same underlying story with swapped names)?
+4. factual_accuracy: Are there zero fabricated real people, fake studies, invented historical events, or fake URLs?
+5. marchello_accuracy: If Marchello's personal background is mentioned, does it ONLY use verified facts (Friedreich's ataxia, wheelchair use, ClickFunnels Certified Funnel Builder, keynote speaker, ChelloAI, Accessible AIM, "Limitations to Liberation", Winning Despite the Odds, Grandpa Dr. Anthony J. Sciortino's basement chiropractic practice, 14,000-ft duck-tape skydiving, Glucose Wave, 2-Minute Stress Dump) with ZERO invented personal memories, achievements, or quotes? (Not mentioning Marchello's biography at all is completely fine and earns a 10.)
+6. source_attribution: If original fiction/parable, is it clearly identified as fiction in the prose? If using real people, historical accounts, or external studies, are they properly attributed with credible links?
+7. readability: Does it read like a warm, thoughtful human storyteller with smooth transitions, natural descriptions, sparing headings, and zero generic AI clichés or excessive rhetorical questions?
+8. seo_and_links: Are semantic headings (<h2>/<h3>), natural primary keyword integration, valid relative internal links, and required external links properly woven in?
+
+Return ONLY raw JSON matching the schema.`;
+
+    const reviewPayload = {
+        contents: [{ parts: [{ text: reviewPrompt }] }],
+        generationConfig: {
+            temperature: 0.2,
+            responseMimeType: "application/json",
+            responseSchema: {
+                type: "object",
+                properties: {
+                    passed: { type: "boolean" },
+                    scores: {
+                        type: "object",
+                        properties: {
+                            storytelling_depth: { type: "integer" },
+                            emotional_authenticity: { type: "integer" },
+                            originality: { type: "integer" },
+                            factual_accuracy: { type: "integer" },
+                            marchello_accuracy: { type: "integer" },
+                            source_attribution: { type: "integer" },
+                            readability: { type: "integer" },
+                            seo_and_links: { type: "integer" }
+                        },
+                        required: [
+                            "storytelling_depth", "emotional_authenticity", "originality",
+                            "factual_accuracy", "marchello_accuracy", "source_attribution",
+                            "readability", "seo_and_links"
+                        ]
+                    },
+                    issues: { type: "array", items: { type: "string" } },
+                    revision_guidance: { type: "string" }
+                },
+                required: ["passed", "scores", "issues", "revision_guidance"]
+            }
+        }
+    };
+
+    const reviewUrl = `https://generativelanguage.googleapis.com/v1beta/models/${activeTextModel}:generateContent`;
+    const res = await postGeminiWithRetry(reviewUrl, reviewPayload);
+    const rawText = extractCandidateText(res?.candidates?.[0]);
+    if (!rawText) {
+        throw new Error("Editorial QC review returned an empty response.");
+    }
+    const cleaned = rawText.trim().replace(/^```(json)?\s*/i, "").replace(/\s*```$/, "").trim();
+    const parsed = JSON.parse(cleaned);
+    const minScore = Math.min(...Object.values(parsed.scores || { x: 0 }));
+    if (minScore < 7) {
+        parsed.passed = false;
+    }
+    return parsed;
+}
+
 async function run() {
     try {
+        if (!GEMINI_API_KEY) {
+            throw new Error("CRITICAL ERROR: GEMINI_API_KEY is not defined in the environment.");
+        }
         // Load articles.json first to serve as context for non-repetition
         const articlesJsonPath = path.join(__dirname, '..', 'data', 'articles.json');
         let articles = [];
@@ -1019,6 +1211,95 @@ You must return a raw JSON object containing exactly these fields (no markdown w
             generatedArticle.body += `\n<p style="margin-top: 20px; color: var(--color-teal);"><strong><em>"Much love, party people! That was awesome, the next one will only be better!"</em></strong></p>`;
         }
 
+        // Pre-publish Quality-Control Review Gate (Programmatic + Editorial AI Review, with 1 revision attempt; fail-closed)
+        console.log("Running pre-publish quality-control review...");
+        for (let qcAttempt = 1; qcAttempt <= 2; qcAttempt++) {
+            const progQC = runProgrammaticQualityChecks(generatedArticle, {
+                diversityWindow,
+                isHiggsfieldDay
+            });
+            console.log(`QC Attempt ${qcAttempt} — Programmatic Check: ${progQC.passed ? 'PASS' : 'FAIL'} (${progQC.wordCount} words)`);
+            if (progQC.warnings.length > 0) {
+                console.warn(`QC Warnings: ${progQC.warnings.join(' | ')}`);
+            }
+
+            let editorialQC = null;
+            if (progQC.passed) {
+                editorialQC = await runEditorialQualityReview(generatedArticle, diversityLedger, activeTextModel);
+                console.log(`QC Attempt ${qcAttempt} — Editorial Review: ${editorialQC.passed ? 'PASS' : 'FAIL'} | Scores: ${JSON.stringify(editorialQC.scores)}`);
+            }
+
+            const allIssues = [
+                ...progQC.issues,
+                ...(editorialQC && !editorialQC.passed ? (editorialQC.issues || []) : [])
+            ];
+
+            if (progQC.passed && editorialQC && editorialQC.passed) {
+                console.log("✓ Quality-control review PASSED. Proceeding to image generation and publishing.");
+                break;
+            }
+
+            console.warn(`QC Attempt ${qcAttempt} failed with ${allIssues.length} issue(s): ${allIssues.join(' | ')}`);
+
+            if (qcAttempt === 2) {
+                throw new Error(`QUALITY CONTROL FAILED — Aborting publish to prevent low-quality or non-compliant article. Issues: ${allIssues.join(' | ')}`);
+            }
+
+            // Attempt 1 failed: request one targeted revision from Gemini using exact QC feedback
+            console.log("Requesting targeted revision from Gemini to resolve quality-control issues...");
+            const revisionPrompt = `${promptSystem}
+
+CRITICAL REVISION REQUIRED — YOUR PREVIOUS DRAFT FAILED PRE-PUBLISH QUALITY CONTROL.
+Fix EVERY issue listed below while preserving all brand voice, SEO, link, and schema requirements:
+- Issues to fix:
+${allIssues.map((iss, i) => `  ${i + 1}. ${iss}`).join('\n')}
+${editorialQC && editorialQC.revision_guidance ? `- Editor Guidance: ${editorialQC.revision_guidance}` : ''}
+
+Return ONLY the complete, improved raw JSON object matching the exact schema.`;
+
+            const revPayload = {
+                ...articlePayload,
+                contents: [{ parts: [{ text: revisionPrompt }] }]
+            };
+            const revGroundedPayload = { ...revPayload, tools: [{ google_search: {} }] };
+            const revUrl = `https://generativelanguage.googleapis.com/v1beta/models/${activeTextModel}:generateContent`;
+            let revRes;
+            try {
+                revRes = await postGeminiWithRetry(revUrl, revGroundedPayload);
+            } catch (revErr) {
+                if (revErr.statusCode === 400) {
+                    revRes = await postGeminiWithRetry(revUrl, revPayload);
+                } else {
+                    throw revErr;
+                }
+            }
+            const revRawText = extractCandidateText(revRes?.candidates?.[0]);
+            if (!revRawText) {
+                throw new Error("QUALITY CONTROL FAILED — Revision attempt returned empty content.");
+            }
+            const revCleaned = revRawText.trim().replace(/^```(json)?\s*/i, "").replace(/\s*```$/, "").trim();
+            const revised = JSON.parse(revCleaned);
+            if (!revised.title || !revised.body) {
+                throw new Error("QUALITY CONTROL FAILED — Revised JSON missing title or body.");
+            }
+            generatedArticle = revised;
+
+            // Re-apply programmatic Higgsfield + signature safeguards on the revised draft
+            if (isHiggsfieldDay && generatedArticle.body && !generatedArticle.body.includes(HIGGSFIELD_AFFILIATE_URL)) {
+                const endorsementParagraph = `<p>When it comes to visual storytelling, image creation, video workflows, and design integration, I rely heavily on <a href="${HIGGSFIELD_AFFILIATE_URL}" target="_blank" rel="noopener noreferrer">${selectedAnchorText}</a>. With its wide variety of creative AI tools, it acts as a practical creative amplifier in my daily stack.</p>`;
+                generatedArticle.body = generatedArticle.body.includes('<h3>Frequently Asked Questions</h3>')
+                    ? generatedArticle.body.replace('<h3>Frequently Asked Questions</h3>', `${endorsementParagraph}\n<h3>Frequently Asked Questions</h3>`)
+                    : `${generatedArticle.body}\n${endorsementParagraph}`;
+            }
+            if (generatedArticle.body) {
+                const signatureCleanRegex = /<p[^>]*>\s*(<strong>|<em>|"|'|“|”)*\s*Much\s*love,?\s*party\s*people!.*?(<\/strong>|<\/em>|"|'|“|”)*\s*<\/p>/gi;
+                generatedArticle.body = generatedArticle.body.replace(signatureCleanRegex, "");
+                const nakedRegex = /"??Much\s*love,?\s*party\s*people!.*?better!"??/gi;
+                generatedArticle.body = generatedArticle.body.replace(nakedRegex, "").trim();
+                generatedArticle.body += `\n<p style="margin-top: 20px; color: var(--color-teal);"><strong><em>"Much love, party people! That was awesome, the next one will only be better!"</em></strong></p>`;
+            }
+        }
+
         // Ensure globally unique URL slug and image filename (preventing overwrites or URL collisions)
         const blogAssetsDir = path.join(__dirname, '..', 'assets', 'blog');
         let baseSlug = sanitizeId(generatedArticle.url_slug || generatedArticle.title || articleId);
@@ -1205,4 +1486,13 @@ STRICT VISUAL DIRECTION & CONSTRAINTS:
     }
 }
 
-run();
+if (require.main === module) {
+    run();
+} else {
+    module.exports = {
+        runProgrammaticQualityChecks,
+        runEditorialQualityReview,
+        shouldFeatureHiggsfield,
+        getHiggsfieldAnchorText
+    };
+}
