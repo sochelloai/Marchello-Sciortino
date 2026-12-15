@@ -748,6 +748,11 @@ CONTENT FORMULA, EMOTIONAL STORYTELLING & DIVERSITY:
 Every article MUST prioritize emotional, human-centered storytelling—authentic, meaningful, and deeply felt rather than generic motivational advice.
 - CENTRAL MESSAGE: Someone does NOT have to return to their former life to build an extraordinary future. Show how real people discover new meaning, happiness, relationships, interests, independence, and opportunities inside a changed reality.
 - AVOID TOXIC POSITIVITY & MAKE HOPE EMOTIONALLY EARNED: Never gloss over grief, fear, exhaustion, or disruption with cheap slogans or forced cheerfulness. Acknowledge the real emotional weight of life-changing circumstances honestly first, so that the hope, excitement, and forward momentum feel believable and earned.
+- DEVELOPED CENTRAL STORY & CREDIBLE ATTRIBUTION:
+  * Every article MUST include a developed central story (not a one-line aside) that anchors the entire post. Stories may be: (a) original fiction/parable, (b) verified real-life experiences, (c) historical accounts, or (d) conceptual narratives.
+  * Clearly Identify Fiction: If you write an original fictional story or parable, explicitly identify it as fiction in the prose (e.g., "Consider this short fictional story..." or "Imagine a fictional character named...") so readers never mistake fiction for real reporting.
+  * Verify External Facts & Cite Credible Sources: Whenever you reference real people, scientific studies, historical accounts, or external events, verify the facts using Google Search grounding, attribute them clearly, and include credible external links (<a href="https://..." target="_blank" rel="noopener noreferrer">Source Name</a>) only to URLs you verified.
+  * Strict Anti-Fabrication Rule: NEVER fabricate people, events, studies, quotations, or source URLs. If an external detail or exact quote cannot be verified, do NOT invent one—use a clearly labeled original fictional story or conceptual narrative instead.
 
 Each post must take the reader through a genuine human arc:
   * Emotional reality & overcoming adversity (naming the real ache, grief, or disruption honestly—without self-pity or toxic positivity).
@@ -892,16 +897,38 @@ You must return a raw JSON object containing exactly these fields (no markdown w
             }
         };
 
+        const groundedArticlePayload = {
+            ...articlePayload,
+            tools: [{ google_search: {} }]
+        };
+
         let generatedArticle = null;
         let activeTextModel = null;
         let lastTextError = null;
 
         for (const modelName of textCandidateModels) {
             try {
-                console.log(`Attempting article generation with Gemini model: "${modelName}"...`);
+                console.log(`Attempting article generation with Gemini model: "${modelName}" (with Google Search grounding)...`);
                 const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
-                const geminiRes = await postGeminiWithRetry(geminiUrl, articlePayload);
+                let geminiRes;
+                try {
+                    geminiRes = await postGeminiWithRetry(geminiUrl, groundedArticlePayload);
+                } catch (groundErr) {
+                    if (groundErr.statusCode === 400) {
+                        console.warn(`Notice: "${modelName}" rejected Google Search + JSON schema (${groundErr.message.slice(0, 140)}). Retrying without search tool...`);
+                        geminiRes = await postGeminiWithRetry(geminiUrl, articlePayload);
+                    } else {
+                        throw groundErr;
+                    }
+                }
                 const candidate = geminiRes?.candidates?.[0];
+                const groundingChunks = candidate?.groundingMetadata?.groundingChunks || [];
+                if (groundingChunks.length > 0) {
+                    const urls = groundingChunks.map(c => c?.web?.uri).filter(Boolean).slice(0, 5);
+                    if (urls.length > 0) {
+                        console.log(`✓ Grounded with ${urls.length} verified source(s): ${urls.join(', ')}`);
+                    }
+                }
                 const rawText = extractCandidateText(candidate);
 
                 if (!rawText) {
