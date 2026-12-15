@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 
-// Automated daily post generator — Strictly powered by Google Gemini API
+// Automated daily post generator — Strictly powered by Google Gemini API (re-roll Dec 15, 2026)
 const rawApiKey = (process.env.GEMINI_API_KEY || '').trim();
 const GEMINI_API_KEY = rawApiKey.replace(/^["']|["']$/g, '').trim();
 
