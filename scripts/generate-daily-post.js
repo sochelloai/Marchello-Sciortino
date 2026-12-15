@@ -707,40 +707,6 @@ async function run() {
             recentPostsContext = "None (this is the first post)";
         }
 
-        // Deterministic daily storytelling angle & internal link rotation to prevent repetitive templates
-        const STORYTELLING_ANGLES = [
-            {
-                name: "Scientific / Neurological Discovery",
-                instruction: "Ground the opening in a real scientific research study, neurological finding (e.g., neuroplasticity, cognitive reframing, phantom limb adaptation, constraint-induced creativity), or psychological experiment. Show the human emotion behind the discovery, then connect it to personal transformation and discovering a new way to live."
-            },
-            {
-                name: "Historical Builder or Creator Under Pressure",
-                instruction: "Open with a vivid scene from a real historical figure, artist, musician, or inventor who faced sudden loss or severe physical/material constraint and built something extraordinary because of it. Focus on the emotional turning point—when grief turned into curiosity and excitement for a different version of life."
-            },
-            {
-                name: "Pop Culture / Real-World Creative Case Study",
-                instruction: "Open with a relatable pop culture moment, film/music story, or modern creative case study where a limitation forced an unexpected breakthrough. Connect the emotional rush of that pivot to how readers can find excitement in their own rewritten plan."
-            },
-            {
-                name: "Philosophy of Confusion & Word Study",
-                instruction: "Unpack a heavy, emotional word (like 'calamity', 'exile', 'detour', 'grief', or 'gravity') and pair it with a surprising rhyming or contrasting word inside a short, rhythmic 2-4 line poem or couplet. Let the word study feel raw, human, and hopeful—moving from confusion to clarity and new possibility."
-            },
-            {
-                name: "Monster Storytelling (Turning Fear Into a Live Lesson)",
-                instruction: "Personify an internal emotional struggle (fear of losing control, grief over a former life, shame, or exhaustion) as a 'monster' knocking at the door. Show that the monster is made of feeling, not fact—and walk the reader through facing it, listening to its 'live lesson', and stepping out lighter and excited for what comes next."
-            },
-            {
-                name: "Faith, Community & The Master Mathematician",
-                instruction: "Center God as the Master Mathematician who never miscalculates a human life, even when the numbers look broken to us. Tell a warm, human-centered moment of community, family, or quiet faith where acceptance opened the door to unexpected joy and a different, richer version of life."
-            }
-        ];
-        const todaysAngle = STORYTELLING_ANGLES[articles.length % STORYTELLING_ANGLES.length];
-
-        const INTERNAL_LINK_POOL = ["/story", "/chelloai", "/speaking", "/services", "/accessible-aim"];
-        const primaryInternalLink = INTERNAL_LINK_POOL[articles.length % INTERNAL_LINK_POOL.length];
-        console.log(`Today's Storytelling Angle: ${todaysAngle.name}`);
-        console.log(`Primary Suggested Internal Link: ${primaryInternalLink}`);
-
         // Evaluate Higgsfield affiliate feature for today (at least 3 times a week)
         const isHiggsfieldDay = shouldFeatureHiggsfield(centralDate, articles);
         const selectedAnchorText = getHiggsfieldAnchorText(dayOfMonth + centralDate.getDay() + (monthIndex * 7), articles);
@@ -794,9 +760,10 @@ Each post must take the reader through a genuine human arc:
   * Finding earned excitement in a different version of life (proving you don't need the old life back to build an extraordinary, deeply fulfilling future).
 
 1. Open with a vivid human scene, sensory detail, or specific story in the first two sentences—NEVER open with abstract motivational clichés like "When physical energy dips...", "Struggling to bring ideas to life...", or "In today's world...".
-2. Today's Mandatory Storytelling Angle — "${todaysAngle.name}":
-   - ${todaysAngle.instruction}
-   - Do NOT just retell Marchello's biography identically every day; use today's angle as the fresh lens that illuminates the human truth.
+2. WIDE HUMAN SPECTRUM & ORGANIC STORY SELECTION (NO FIXED ROTATION):
+   - Continuously introduce fresh perspectives and lived experiences by varying characters, ages (young adults, mid-career builders, parents, retirees, elders), backgrounds, professions (trades, medicine, arts, teaching, small business, caregiving, athletics, engineering, music, etc.), relationships (spouses, siblings, parents/children, friends, mentors, communities), ambitions, and life-changing circumstances.
+   - Explore the full range of human turning points: disability, career changes, aging, loss, family, relationships, unexpected opportunities, creativity, entrepreneurship, and rediscovered passions.
+   - DO NOT follow a fixed or predictable rotation. Guided by the 90-article Diversity Ledger below, organically choose whichever narrative lens best fits today's fresh subject—whether original fiction (clearly labeled), a verified real-life account, a historical builder/artist, a scientific/neurological discovery, a pop culture or creative case study, a "Philosophy of Confusion" word study & short couplet, "Monster Storytelling" (confronting internal fear as a live lesson), or "Faith & The Master Mathematician" in community.
 3. Weave this story into Marchello's lived voice and worldview (resilience, faith in God, Winning Despite the Odds, and counting what's left in your hands rather than what was lost):
    - Keep Marchello's warm, grounded mentor voice present, while bringing in his personal background (Friedreich's ataxia, wheelchair use, entrepreneurship, creativity) ONLY when it naturally strengthens today's story—never force every post to be about Marchello, and never invent personal memories, achievements, or quotes.
    - Weave in Marchello's direct "warning" or real-talk—a strong, loving warning against the traps of self-pity, complacency, relying solely on human tools/AI instead of God, or letting parameters become prisons. At least 2 to 3 times a week throughout the generated posts, this warning should be explicit.
@@ -863,7 +830,7 @@ Every blog post must be optimized for search engine discoverability (Google, AI-
    - Intro: Write an engaging introduction that immediately addresses the search intent and contains the primary keyword.
    - Formatting: Use short, punchy paragraphs (2-3 sentences), bulleted or numbered lists, blockquotes, or bold text for scannability.
    - FAQ: Include a short Frequently Asked Questions section at the end of the body (formatted with <h3> tags for questions and <p> for answers) if appropriate, to match featured snippet formats.
-   - Internal Links: Incorporate 1-2 natural internal links in the HTML body. Include "${primaryInternalLink}" naturally today when relevant, and you may ONLY link to the following paths/slugs:
+   - Internal Links: Incorporate 1-2 natural internal links in the HTML body, varying which pages you link across articles instead of defaulting to the same page every day. You may ONLY link to the following paths/slugs:
      - "/story" (My Story / Timeline)
      - "/services" (Keynotes, Creative AI, Web Building Services)
      - "/speaking" (Booking info)
@@ -902,7 +869,7 @@ You must return a raw JSON object containing exactly these fields (no markdown w
   "social_sharing_description": "Engaging summary for social platforms",
   "story_metadata": {
     "topic": "Specific subject/domain of today's article",
-    "characters": ["Main character(s), historical figure(s), or 'Original fiction: <name>'"],
+    "characters": ["Main character(s) or real figure(s) with brief age/profession/background, e.g. 'Original fiction: Elena, 58, retired violinist' or 'Verified historical: Ludwig van Beethoven'"],
     "circumstance": "Core life-changing circumstance or turning point explored",
     "emotional_theme": "Specific emotional arc and takeaway",
     "storytelling_structure": "e.g. Original Fiction | Verified Real-Life | Historical Account | Scientific Study | Word Study | Monster Storytelling | Faith & Community",
