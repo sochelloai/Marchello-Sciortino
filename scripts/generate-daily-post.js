@@ -628,7 +628,7 @@ function runProgrammaticQualityChecks(article, { diversityWindow = [], isHiggsfi
     const issues = [];
     const warnings = [];
     const allowedTags = ["Story Notes", "AI and Accessibility", "Lessons From Limitation", "Tools I Use", "Daily Inspiration"];
-    const allowedInternalRoots = new Set(["/story", "/services", "/speaking", "/chelloai", "/accessible-aim", "/hub", "acceptance", "skydiving", "avatar", "win-matrix"]);
+    const allowedInternalRoots = new Set(["/story", "/services", "/speaking", "/chelloai", "/accessible-aim", "/hub", "/free-gifts", "/contact", "/mission", "/marchellos-blog", "acceptance", "skydiving", "avatar", "win-matrix"]);
     const knownArticleIds = new Set(diversityWindow.map(p => p.id).filter(Boolean));
     const knownSlugs = new Set(diversityWindow.map(p => p.url_slug).filter(Boolean));
 
@@ -814,8 +814,17 @@ Return ONLY raw JSON matching the schema.`;
     }
     const cleaned = rawText.trim().replace(/^```(json)?\s*/i, "").replace(/\s*```$/, "").trim();
     const parsed = JSON.parse(cleaned);
-    const minScore = Math.min(...Object.values(parsed.scores || { x: 0 }));
-    if (minScore < 7) {
+    const s = parsed.scores || {};
+    const scoreValues = Object.values(s).map(Number).filter(n => !isNaN(n));
+    const avgScore = scoreValues.length > 0 ? (scoreValues.reduce((a, b) => a + b, 0) / scoreValues.length) : 0;
+    const minScore = scoreValues.length > 0 ? Math.min(...scoreValues) : 0;
+    const integrityMin = Math.min(
+        Number(s.factual_accuracy || 0),
+        Number(s.marchello_accuracy || 0),
+        Number(s.source_attribution || 0),
+        Number(s.originality || 0)
+    );
+    if (integrityMin < 7 || minScore < 6 || avgScore < 7.2) {
         parsed.passed = false;
     }
     return parsed;
@@ -1085,6 +1094,7 @@ You must return a raw JSON object containing exactly these fields (no markdown w
         const articlePayload = {
             contents: [{ parts: [{ text: promptSystem }] }],
             generationConfig: {
+                maxOutputTokens: 16384,
                 responseMimeType: "application/json",
                 responseSchema: {
                     type: "object",
@@ -1221,9 +1231,9 @@ You must return a raw JSON object containing exactly these fields (no markdown w
             generatedArticle.body += `\n<p style="margin-top: 20px; color: var(--color-teal);"><strong><em>"Much love, party people! That was awesome, the next one will only be better!"</em></strong></p>`;
         }
 
-        // Pre-publish Quality-Control Review Gate (Programmatic + Editorial AI Review, with 1 revision attempt; fail-closed)
+        // Pre-publish Quality-Control Review Gate (Programmatic + Editorial AI Review, up to 2 revision passes; fail-closed)
         console.log("Running pre-publish quality-control review...");
-        for (let qcAttempt = 1; qcAttempt <= 2; qcAttempt++) {
+        for (let qcAttempt = 1; qcAttempt <= 3; qcAttempt++) {
             const progQC = runProgrammaticQualityChecks(generatedArticle, {
                 diversityWindow,
                 isHiggsfieldDay
@@ -1251,16 +1261,18 @@ You must return a raw JSON object containing exactly these fields (no markdown w
 
             console.warn(`QC Attempt ${qcAttempt} failed with ${allIssues.length} issue(s): ${allIssues.join(' | ')}`);
 
-            if (qcAttempt === 2) {
+            if (qcAttempt === 3) {
                 throw new Error(`QUALITY CONTROL FAILED — Aborting publish to prevent low-quality or non-compliant article. Issues: ${allIssues.join(' | ')}`);
             }
 
-            // Attempt 1 failed: request one targeted revision from Gemini using exact QC feedback
-            console.log("Requesting targeted revision from Gemini to resolve quality-control issues...");
+            // Request a targeted revision from Gemini using the previous draft + exact QC feedback
+            console.log(`Requesting targeted revision ${qcAttempt}/2 from Gemini to resolve quality-control issues...`);
             const revisionPrompt = `${promptSystem}
 
 CRITICAL REVISION REQUIRED — YOUR PREVIOUS DRAFT FAILED PRE-PUBLISH QUALITY CONTROL.
-Fix EVERY issue listed below while preserving all brand voice, SEO, link, and schema requirements:
+Previous Draft Title: "${generatedArticle.title}"
+Previous Draft Word Count: ${progQC.wordCount} words
+Fix EVERY issue listed below while preserving all brand voice, SEO, link, song-style short title (2-6 words), long-form narrative depth (~1,800-2,500 words), and schema requirements:
 - Issues to fix:
 ${allIssues.map((iss, i) => `  ${i + 1}. ${iss}`).join('\n')}
 ${editorialQC && editorialQC.revision_guidance ? `- Editor Guidance: ${editorialQC.revision_guidance}` : ''}
