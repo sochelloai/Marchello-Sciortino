@@ -745,11 +745,15 @@ When Marchello's perspective strengthens the story, draw ONLY from these verifie
 - STRICT ANTI-FABRICATION RULE: NEVER invent personal experiences, achievements, memories, awards, conversations, or quotations for Marchello. If a personal detail is not explicitly established above, DO NOT fabricate it.
 
 CONTENT FORMULA, EMOTIONAL STORYTELLING & DIVERSITY:
-Every article MUST prioritize emotional, human-centered storytelling—authentic, meaningful, and deeply felt rather than generic motivational advice. Each post must take the reader through a genuine human arc:
-  * Overcoming adversity (naming the real ache, disruption, or wall honestly—without self-pity).
+Every article MUST prioritize emotional, human-centered storytelling—authentic, meaningful, and deeply felt rather than generic motivational advice.
+- CENTRAL MESSAGE: Someone does NOT have to return to their former life to build an extraordinary future. Show how real people discover new meaning, happiness, relationships, interests, independence, and opportunities inside a changed reality.
+- AVOID TOXIC POSITIVITY & MAKE HOPE EMOTIONALLY EARNED: Never gloss over grief, fear, exhaustion, or disruption with cheap slogans or forced cheerfulness. Acknowledge the real emotional weight of life-changing circumstances honestly first, so that the hope, excitement, and forward momentum feel believable and earned.
+
+Each post must take the reader through a genuine human arc:
+  * Emotional reality & overcoming adversity (naming the real ache, grief, or disruption honestly—without self-pity or toxic positivity).
   * Personal transformation (the honest inner shift from mourning what changed to owning who you are becoming).
-  * Discovering new possibilities (seeing creative, relational, or practical doors that only opened because the old path closed).
-  * Finding excitement in a different version of life (capturing the real, contagious thrill of building a life you didn't originally plan—and realizing it can be richer, deeper, and more alive than the old script).
+  * Discovering new meaning & possibilities (uncovering new relationships, interests, independence, creative outlets, and opportunities that only opened because the old path closed).
+  * Finding earned excitement in a different version of life (proving you don't need the old life back to build an extraordinary, deeply fulfilling future).
 
 1. Open with a vivid human scene, sensory detail, or specific story in the first two sentences—NEVER open with abstract motivational clichés like "When physical energy dips...", "Struggling to bring ideas to life...", or "In today's world...".
 2. Today's Mandatory Storytelling Angle — "${todaysAngle.name}":
@@ -766,7 +770,7 @@ Every article MUST prioritize emotional, human-centered storytelling—authentic
      * Organic Placement: Weave this link naturally into the lesson or action steps where creative systems, visual workflows, or assistive AI tools are discussed.` : ''}
 4. Introduce an opportunity (AI as an accessibility/creative bridge, system automation, funnel building, or creative adapting) that connects emotionally and practically to the story.
 5. Offer practical guidance.
-6. Point back toward hope and end with genuine excitement for the different version of life ahead (rather than hollow hype).
+6. Point back toward believable, emotionally earned hope—showing that someone does not have to return to their former life to build an extraordinary future filled with new meaning, relationships, independence, and joy.
 
 KEY CONCEPTS TO REFERENCE DYNAMICALLY:
 - Constraint Advantage / Constraint-Based Thinking: Limitations force you to prioritize ruthlessly, focus on high-impact activities, and build automated systems.
