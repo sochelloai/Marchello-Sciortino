@@ -650,6 +650,15 @@ function runProgrammaticQualityChecks(article, { diversityWindow = [], isHiggsfi
         warnings.push(`meta_description is ${article.meta_description.length} chars (target <= 160).`);
     }
 
+    // Short, punchy, song-title-style headline check (2-6 words, never bloated)
+    const titleStr = (article.title || "").trim();
+    const titleWords = titleStr.split(/\s+/).filter(Boolean).length;
+    if (titleStr.length > 58 || titleWords > 8) {
+        issues.push(`Title "${titleStr}" is too long (${titleWords} words, ${titleStr.length} chars). Make it short, powerful, and enticing like a song name (2-6 words, under 50 characters, no long subtitle).`);
+    } else if (titleStr.length > 48 || titleWords > 6) {
+        warnings.push(`Title "${titleStr}" is slightly long (${titleWords} words, ${titleStr.length} chars; ideal is 2-6 words like a song name).`);
+    }
+
     const body = article.body || "";
     const plainBody = body.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
     const wordCount = plainBody.split(" ").filter(Boolean).length;
@@ -757,7 +766,7 @@ EVALUATE ALL 8 CRITERIA STRICTLY (score 1-10 each; any major violation or score 
 4. factual_accuracy: Are there zero fabricated real people, fake studies, invented historical events, or fake URLs?
 5. marchello_accuracy: If Marchello's personal background is mentioned, does it ONLY use verified facts (Friedreich's ataxia, wheelchair use, ClickFunnels Certified Funnel Builder, keynote speaker, ChelloAI, Accessible AIM, "Limitations to Liberation", Winning Despite the Odds, Grandpa Dr. Anthony J. Sciortino's basement chiropractic practice, 14,000-ft duck-tape skydiving, Glucose Wave, 2-Minute Stress Dump) with ZERO invented personal memories, achievements, or quotes? (Not mentioning Marchello's biography at all is completely fine and earns a 10.)
 6. source_attribution: If original fiction/parable, is it clearly identified as fiction in the prose? If using real people, historical accounts, or external studies, are they properly attributed with credible links?
-7. readability: Does it read like a warm, thoughtful human storyteller with smooth transitions, natural descriptions, sparing headings, and zero generic AI clichés or excessive rhetorical questions?
+7. readability: Does it read like a warm, thoughtful human storyteller with smooth transitions, natural descriptions, sparing headings, a short punchy song-name-style title (2-6 words, enticing, never bloated), and zero generic AI clichés or excessive rhetorical questions?
 8. seo_and_links: Are semantic headings (<h2>/<h3>), natural primary keyword integration, valid relative internal links, and required external links properly woven in?
 
 Return ONLY raw JSON matching the schema.`;
@@ -1035,17 +1044,18 @@ Every blog post must be optimized for search engine discoverability (Google, AI-
    - Resonant Conclusion: End with a fresh, emotionally earned closing image or reflection (never a predictable formulaic summary) paired with a natural call-to-action and contextual links.
 
 Your writing must strictly follow these instructions:
-1. Tone: Follow the brand voice tone guidelines (Honest, emotionally alive, encouraging, conversational, direct).
-2. Narrative Depth & Structure: Follow the search optimization guidelines while crafting a deeply developed story arc:
+1. Title Craft: Every blog "title" MUST be short, powerful, enticing, and interest-provoking—like a great song name (ideally 2-6 words, under 50 characters, no clunky colons or long subtitles). Put full SEO keyword phrasing in "meta_title", while keeping the visible "title" magnetic and memorable.
+2. Tone: Follow the brand voice tone guidelines (Honest, emotionally alive, encouraging, conversational, direct).
+3. Narrative Depth & Structure: Follow the search optimization guidelines while crafting a deeply developed story arc:
    - Fully develop characters, circumstances, emotional experiences, turning points, discoveries, and meaningful conclusions.
    - Include practical reflections readers can genuinely apply to their own lives.
    - Keep paragraphs scannable (2-4 sentences), mixing short punchy beats with rich narrative scenes.
-3. Length & Quality Discipline: Target approximately 1,800 - 2,500 words when appropriate for the story. Always prioritize quality, emotional truth, and vivid storytelling over hitting a word count—NEVER pad articles with filler or repetitive motivational statements.
-4. Closing Signature: End the body text with this exact signature quote: "Much love, party people! That was awesome, the next one will only be better!"
+4. Length & Quality Discipline: Target approximately 1,800 - 2,500 words when appropriate for the story. Always prioritize quality, emotional truth, and vivid storytelling over hitting a word count—NEVER pad articles with filler or repetitive motivational statements.
+5. Closing Signature: End the body text with this exact signature quote: "Much love, party people! That was awesome, the next one will only be better!"
 
 You must return a raw JSON object containing exactly these fields (no markdown wrapper, just JSON):
 {
-  "title": "A unique, keyword-rich title focused on the primary search intent",
+  "title": "A short, powerful, curiosity-provoking title like a song name (2-6 words, under 50 characters, no long colon subtitles)",
   "desc": "A one-sentence summary of the daily lesson",
   "tag": "Choose exactly one: 'Story Notes', 'AI and Accessibility', 'Lessons From Limitation', 'Tools I Use', 'Daily Inspiration'",
   "body": "HTML formatted body content matching the heading hierarchy, list formatting, FAQ, and internal/external links instructions above. Do not output markdown inside the body string, only HTML.",
