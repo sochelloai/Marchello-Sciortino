@@ -656,20 +656,57 @@ async function run() {
         console.log(`Top text model candidates: ${textCandidateModels.slice(0, 5).join(', ')}`);
         console.log(`Top Gemini image model candidates: ${imageCandidateModels.slice(0, 5).join(', ')}`);
 
-        // Get the last 5 posts for diversity context (newest first)
-        const recentPosts = articles.slice(-5).reverse();
+        // Get the last 8 posts for diversity context (newest first), including keywords & opening excerpts
+        const recentPosts = articles.slice(-8).reverse();
         let recentPostsContext = "";
         if (recentPosts.length > 0) {
             recentPostsContext = recentPosts.map((post, idx) => {
+                const openingSnippet = (post.body || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
                 return `Post ${idx + 1}:
 - Title: "${post.title}"
+- Primary Keyword: "${post.primary_keyword || 'N/A'}"
 - Description: "${post.desc}"
 - Tag: "${post.tag}"
-- Date: "${post.date}"`;
+- Date: "${post.date}"
+- Opening: "${openingSnippet}..."`;
             }).join("\n\n");
         } else {
             recentPostsContext = "None (this is the first post)";
         }
+
+        // Deterministic daily storytelling angle & internal link rotation to prevent repetitive templates
+        const STORYTELLING_ANGLES = [
+            {
+                name: "Scientific / Neurological Discovery",
+                instruction: "Ground the opening in a real scientific research study, neurological finding (e.g., neuroplasticity, cognitive reframing, phantom limb adaptation, constraint-induced creativity), or psychological experiment. Show the human emotion behind the discovery, then connect it to personal transformation and discovering a new way to live."
+            },
+            {
+                name: "Historical Builder or Creator Under Pressure",
+                instruction: "Open with a vivid scene from a real historical figure, artist, musician, or inventor who faced sudden loss or severe physical/material constraint and built something extraordinary because of it. Focus on the emotional turning point—when grief turned into curiosity and excitement for a different version of life."
+            },
+            {
+                name: "Pop Culture / Real-World Creative Case Study",
+                instruction: "Open with a relatable pop culture moment, film/music story, or modern creative case study where a limitation forced an unexpected breakthrough. Connect the emotional rush of that pivot to how readers can find excitement in their own rewritten plan."
+            },
+            {
+                name: "Philosophy of Confusion & Word Study",
+                instruction: "Unpack a heavy, emotional word (like 'calamity', 'exile', 'detour', 'grief', or 'gravity') and pair it with a surprising rhyming or contrasting word inside a short, rhythmic 2-4 line poem or couplet. Let the word study feel raw, human, and hopeful—moving from confusion to clarity and new possibility."
+            },
+            {
+                name: "Monster Storytelling (Turning Fear Into a Live Lesson)",
+                instruction: "Personify an internal emotional struggle (fear of losing control, grief over a former life, shame, or exhaustion) as a 'monster' knocking at the door. Show that the monster is made of feeling, not fact—and walk the reader through facing it, listening to its 'live lesson', and stepping out lighter and excited for what comes next."
+            },
+            {
+                name: "Faith, Community & The Master Mathematician",
+                instruction: "Center God as the Master Mathematician who never miscalculates a human life, even when the numbers look broken to us. Tell a warm, human-centered moment of community, family, or quiet faith where acceptance opened the door to unexpected joy and a different, richer version of life."
+            }
+        ];
+        const todaysAngle = STORYTELLING_ANGLES[articles.length % STORYTELLING_ANGLES.length];
+
+        const INTERNAL_LINK_POOL = ["/story", "/chelloai", "/speaking", "/services", "/accessible-aim"];
+        const primaryInternalLink = INTERNAL_LINK_POOL[articles.length % INTERNAL_LINK_POOL.length];
+        console.log(`Today's Storytelling Angle: ${todaysAngle.name}`);
+        console.log(`Primary Suggested Internal Link: ${primaryInternalLink}`);
 
         // Evaluate Higgsfield affiliate feature for today (at least 3 times a week)
         const isHiggsfieldDay = shouldFeatureHiggsfield(centralDate, articles);
@@ -698,19 +735,19 @@ TONE, CADENCE & STYLE:
 - Disability: Refuse pity or sympathy. Frame challenges as simple parameters. Do not say "look what I overcame"; focus on "look what became possible." Refer to your condition as "Friedrich's ataxia" (never say "suffer from" or "sufferer").
 - AI Role & Articulated Inspiration: Describe AI as a tool, leverage, or assistance. AI is a creative/cognitive prosthetic. Articulated Inspiration is joining ideas, feelings, and technology together like joints in a body, allowing them to move, resonate, and come alive.
 
-CONTENT FORMULA, STORYTELLING & DIVERSITY:
-1. Acknowledge a real struggle.
-2. Shift perspective using other ideas, scientific research studies, history, pop culture, philosophical word study, or metaphorical storytelling:
-   - To make the content rich and creative, do NOT just tell Marchello's personal story again and again.
-   - For today's post, choose and highlight ONE of the following angles to explore in depth:
-     * A scientific research study, psychological concept, or neurological finding (e.g., neuroplasticity, growth mindset, cognitive reframing, the science of constraints in problem-solving). Explain the study simply and how it proves we can adapt.
-     * A historical event, figure, or invention (e.g., historical builders, artists, or innovators who succeeded under immense limitations or constraints). Explain how their historical constraint created an advantage.
-     * A pop culture story, modern business case study, or creative industry analogy that illustrates finding the hidden advantage within constraints.
-     * The "Philosophy of Confusion" & Word Study: Break down complex, heavy-sounding words (e.g., "calamity," "illusion," "adversity") to unpack their true meaning and make them simple. Go deep on big words that rhyme (e.g., matching "calamity" with "clarity" or "gravity") and can be enveloped in short poems, rhyming couplets, or song-like structures within the post.
-     * "Monster Storytelling": Frame internal emotional struggles (like fear, anxiety, shame, or despair) as "monsters." Clarify that these monsters are not real physical creatures, but are defined entirely by our feelings. Defeat this "monster" by confronting it, translating its presence into a "live lesson" that must be heard, understood, and integrated.
-     * "Faith & Master Mathematician": Explore a faith-based lens that centers God as our guide and "master mathematician" who designs, scales, and navigates our life's parameters. Highlight stories or events of faith where God is central, and explain the beauty of community—gathering to support one another, appreciate our Creator, and realign with the core reason we are here. Give honor, dedicate effort, and show gratitude and acceptance for His perfect plan.
-3. Weave this external idea/study/history/metaphor into Marchello's voice and worldview (resilience, faith in God, counting what's left in your hands rather than what was lost).
-   - Ensure Marchello's direct voice and presence remain front and center.
+CONTENT FORMULA, EMOTIONAL STORYTELLING & DIVERSITY:
+Every article MUST prioritize emotional, human-centered storytelling—authentic, meaningful, and deeply felt rather than generic motivational advice. Each post must take the reader through a genuine human arc:
+  * Overcoming adversity (naming the real ache, disruption, or wall honestly—without self-pity).
+  * Personal transformation (the honest inner shift from mourning what changed to owning who you are becoming).
+  * Discovering new possibilities (seeing creative, relational, or practical doors that only opened because the old path closed).
+  * Finding excitement in a different version of life (capturing the real, contagious thrill of building a life you didn't originally plan—and realizing it can be richer, deeper, and more alive than the old script).
+
+1. Open with a vivid human scene, sensory detail, or specific story in the first two sentences—NEVER open with abstract motivational clichés like "When physical energy dips...", "Struggling to bring ideas to life...", or "In today's world...".
+2. Today's Mandatory Storytelling Angle — "${todaysAngle.name}":
+   - ${todaysAngle.instruction}
+   - Do NOT just retell Marchello's biography identically every day; use today's angle as the fresh lens that illuminates the human truth.
+3. Weave this story into Marchello's lived voice and worldview (resilience, faith in God, counting what's left in your hands rather than what was lost):
+   - Ensure Marchello's direct human voice, warmth, and honest emotion remain front and center.
    - Weave in Marchello's direct "warning" or real-talk—a strong, loving warning against the traps of self-pity, complacency, relying solely on human tools/AI instead of God, or letting parameters become prisons. At least 2 to 3 times a week throughout the generated posts, this warning should be explicit.
    - Dynamically reference lessons, concepts, or chapters from Marchello's book "Limitations to Liberation" (or "Limitation to Liberation") as a guide for breaking through. Format it as an external link: <a href="https://www.limitationstoliberation.com/" target="_blank">"Limitations to Liberation"</a>.${isHiggsfieldDay ? `
    - FEATURE HIGGSFIELD AI (AFFILIATE PARTNER):
@@ -718,9 +755,9 @@ CONTENT FORMULA, STORYTELLING & DIVERSITY:
      * Real-World Use & Endorsement: Marchello frequently uses Higgsfield for AI image generation, video creation, workflow integration, and design work. It provides an expansive variety of creative tools that act as an empowering creative amplifier and cognitive prosthetic. Share this genuine recommendation ("I use it all the time and it is very great. With a larger variety of AI creative tools, I recommend this.").
      * Exact Required Link & Anchor: You MUST include this exact link with the designated anchor text: <a href="${HIGGSFIELD_AFFILIATE_URL}" target="_blank" rel="noopener noreferrer">${selectedAnchorText}</a>.
      * Organic Placement: Weave this link naturally into the lesson or action steps where creative systems, visual workflows, or assistive AI tools are discussed.` : ''}
-4. Introduce an opportunity (AI as an accessibility/creative bridge, system automation, funnel building, or creative adapting) that connects to the theme.
+4. Introduce an opportunity (AI as an accessibility/creative bridge, system automation, funnel building, or creative adapting) that connects emotionally and practically to the story.
 5. Offer practical guidance.
-6. Point back toward hope and end with encouragement (rather than hype).
+6. Point back toward hope and end with genuine excitement for the different version of life ahead (rather than hollow hype).
 
 KEY CONCEPTS TO REFERENCE DYNAMICALLY:
 - Constraint Advantage / Constraint-Based Thinking: Limitations force you to prioritize ruthlessly, focus on high-impact activities, and build automated systems.
@@ -770,20 +807,21 @@ Every blog post must be optimized for search engine discoverability (Google, AI-
    - Intro: Write an engaging introduction that immediately addresses the search intent and contains the primary keyword.
    - Formatting: Use short, punchy paragraphs (2-3 sentences), bulleted or numbered lists, blockquotes, or bold text for scannability.
    - FAQ: Include a short Frequently Asked Questions section at the end of the body (formatted with <h3> tags for questions and <p> for answers) if appropriate, to match featured snippet formats.
-   - Internal Links: Incorporate 1-2 natural internal links in the HTML body. You may ONLY link to the following paths/slugs:
+   - Internal Links: Incorporate 1-2 natural internal links in the HTML body. Include "${primaryInternalLink}" naturally today when relevant, and you may ONLY link to the following paths/slugs:
      - "/story" (My Story / Timeline)
      - "/services" (Keynotes, Creative AI, Web Building Services)
      - "/speaking" (Booking info)
      - "/chelloai" (ChelloAI helper)
+     - "/accessible-aim" (Accessible AIM initiative)
      - Specific article IDs from the recent posts list above (e.g. "/hub" or linking to previous article IDs like "acceptance", "skydiving", "avatar", "win-matrix").
-     Format links as: <a href="/services">services</a>. Do NOT include domain names in internal links.
+     Format links as: <a href="/story">my story</a>. Do NOT include domain names in internal links.
    - External Links: Include natural links to authoritative resources when relevant (e.g., <a href="https://www.limitationstoliberation.com/" target="_blank">"Limitations to Liberation" book</a>${isHiggsfieldDay ? `, <a href="${HIGGSFIELD_AFFILIATE_URL}" target="_blank" rel="noopener noreferrer">${selectedAnchorText}</a>` : ''}, or <a href="/accessible-aim">Accessible AIM</a>).
    - Strong Conclusion: Conclude with a clear call-to-action (CTA) and contextual links.
 
 Your writing must strictly follow these instructions:
-1. Tone: Follow the brand voice tone guidelines (Honest, encouraging, conversational, direct).
-2. Structure: Follow the search optimization guidelines while preserving the narrative structure (Opening personal story, Middle lesson/perspective shifting, Takeaway action challenge, and Closing hopeful note).
-3. Length: 200 - 400 words. Paced with short, powerful sentences.
+1. Tone: Follow the brand voice tone guidelines (Honest, emotionally alive, encouraging, conversational, direct).
+2. Structure: Follow the search optimization guidelines while preserving the narrative arc (Opening human story/scene -> Honest struggle & emotional shift -> Transformation & new possibilities -> Excitement for a different version of life -> Takeaway action challenge -> FAQ -> Closing signature).
+3. Length: 320 - 500 words. Paced with short, powerful sentences and breathing room for real storytelling.
 4. Closing Signature: End the body text with this exact signature quote: "Much love, party people! That was awesome, the next one will only be better!"
 
 You must return a raw JSON object containing exactly these fields (no markdown wrapper, just JSON):
