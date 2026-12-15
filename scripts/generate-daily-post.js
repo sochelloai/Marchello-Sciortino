@@ -656,19 +656,52 @@ async function run() {
         console.log(`Top text model candidates: ${textCandidateModels.slice(0, 5).join(', ')}`);
         console.log(`Top Gemini image model candidates: ${imageCandidateModels.slice(0, 5).join(', ')}`);
 
-        // Get the last 8 posts for diversity context (newest first), including keywords & opening excerpts
-        const recentPosts = articles.slice(-8).reverse();
+        // Build 60-90 article content-diversity ledger (tracks topics, characters, circumstances, emotional themes, structures, intros, metaphors, conclusions)
+        const diversityWindow = articles.slice(-90);
+        const stripHtml = (html) => (html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        const extractIntro = (body) => stripHtml(body).slice(0, 95);
+        const extractConclusion = (body) => {
+            const noSig = (body || '').split(/Frequently Asked Questions/i)[0].split(/Much love, party people/i)[0];
+            const plain = stripHtml(noSig);
+            return plain.length > 95 ? plain.slice(-95) : plain;
+        };
+        const uniq = (arr) => [...new Set(arr.map(x => String(x || '').trim()).filter(Boolean))];
+
+        const topicsTracked = uniq(diversityWindow.map(p => p.story_metadata?.topic || p.primary_keyword || p.title));
+        const charactersTracked = uniq(diversityWindow.flatMap(p => {
+            const c = p.story_metadata?.characters;
+            return Array.isArray(c) ? c : (c ? [c] : []);
+        }));
+        const circumstancesTracked = uniq(diversityWindow.map(p => p.story_metadata?.circumstance));
+        const emotionalThemesTracked = uniq(diversityWindow.map(p => p.story_metadata?.emotional_theme));
+        const structuresTracked = uniq(diversityWindow.map(p => p.story_metadata?.storytelling_structure));
+        const metaphorsTracked = uniq(diversityWindow.map(p => p.story_metadata?.metaphor));
+        const introsTracked = uniq(diversityWindow.slice(-20).map(p => p.story_metadata?.introduction_hook || extractIntro(p.body)));
+        const conclusionsTracked = uniq(diversityWindow.slice(-20).map(p => p.story_metadata?.conclusion_takeaway || extractConclusion(p.body)));
+
+        const diversityLedger = diversityWindow.length > 0 ? `DIVERSITY LEDGER ACROSS LAST ${diversityWindow.length} PUBLISHED ARTICLES (DO NOT REPEAT THESE):
+- Topics / Primary Keywords Used (${topicsTracked.length}): ${topicsTracked.slice(-60).join(' | ')}
+- Characters / Historical Figures Used: ${charactersTracked.length > 0 ? charactersTracked.join(' | ') : 'None logged yet (vary widely)'}
+- Circumstances Used: ${circumstancesTracked.length > 0 ? circumstancesTracked.join(' | ') : 'None logged yet (vary widely)'}
+- Emotional Themes Used: ${emotionalThemesTracked.length > 0 ? emotionalThemesTracked.join(' | ') : 'None logged yet (vary widely)'}
+- Storytelling Structures Used: ${structuresTracked.length > 0 ? structuresTracked.join(' | ') : 'None logged yet (vary widely)'}
+- Central Metaphors Used: ${metaphorsTracked.length > 0 ? metaphorsTracked.join(' | ') : 'None logged yet (avoid stars, thresholds, dark skies, and generic visual design metaphors)'}
+- Recent Introduction Hooks (last 20): ${introsTracked.join(' || ')}
+- Recent Conclusions / Takeaways (last 20): ${conclusionsTracked.join(' || ')}` : "No prior articles yet.";
+
+        // Get the last 10 posts in detail for immediate non-repetition (newest first)
+        const recentPosts = articles.slice(-10).reverse();
         let recentPostsContext = "";
         if (recentPosts.length > 0) {
             recentPostsContext = recentPosts.map((post, idx) => {
-                const openingSnippet = (post.body || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+                const sm = post.story_metadata;
+                const metaLine = sm
+                    ? `\n- Story Identity: [${sm.storytelling_structure || 'N/A'}] Subject="${sm.topic || ''}" | Characters="${Array.isArray(sm.characters) ? sm.characters.join(', ') : (sm.characters || '')}" | Circumstance="${sm.circumstance || ''}" | Metaphor="${sm.metaphor || ''}" | Theme="${sm.emotional_theme || ''}"`
+                    : '';
                 return `Post ${idx + 1}:
-- Title: "${post.title}"
+- Title: "${post.title}" (${post.date}, Tag: "${post.tag}")
 - Primary Keyword: "${post.primary_keyword || 'N/A'}"
-- Description: "${post.desc}"
-- Tag: "${post.tag}"
-- Date: "${post.date}"
-- Opening: "${openingSnippet}..."`;
+- Opening: "${extractIntro(post.body)}..."${metaLine}`;
             }).join("\n\n");
         } else {
             recentPostsContext = "None (this is the first post)";
@@ -811,10 +844,15 @@ When writing the "image_prompt" in the JSON response, follow these strict creati
 5. Harmonize with this month's color palette (${currentMonthArtStyle.colorPalette}) and geometric style, while branching off with highlights from today's holiday/seasonal highlight (${currentHolidayHighlight.name}: ${currentHolidayHighlight.highlight}).
 6. Safety Filters: Do NOT mention medical terms, diseases, physical limitations, or wheelchairs in the image prompt. Communicate triumph, clarity, and breakthrough through visual composition alone.
 
-CRITICAL - BLOG CONTENT DIVERSITY RULE (AVOID REPETITION):
-To ensure every automated daily blog post feels fresh, unique, and timely, you MUST NOT repeat themes, stories, or lessons from recent posts. Avoid repetitive time-based themes or references (such as end-of-the-month reflections, midyear momentum, weekly or Monday motivation, seasonal transitions, holidays, or similar calendar topics) on consecutive days. Each post must introduce a new perspective, lesson, story, insight, or real-world application that provides readers with a genuinely different experience from previous posts.
+CRITICAL - BLOG CONTENT DIVERSITY RULE (60-90 ARTICLE ANTI-REPETITION SYSTEM):
+To ensure every automated daily blog post feels fresh, unique, and timely, you MUST NOT repeat topics, characters, circumstances, emotional themes, storytelling structures, introductions, metaphors, or conclusions from the last 60-90 published articles.
+- NEVER repeat the same underlying story with different character names or swapped scenery.
+- Give today's article a genuinely distinct subject, narrative identity, opening hook, central metaphor, and emotional takeaway.
+- Avoid repetitive calendar/time-based clichés (end-of-month, Monday motivation, seasonal transitions) on consecutive days.
 
-Here are details of the most recent blog posts:
+${diversityLedger}
+
+Detailed view of the 10 most recent blog posts:
 ${recentPostsContext}
 
 SEARCH OPTIMIZATION STANDARDS (SEO/GEO):
@@ -861,7 +899,17 @@ You must return a raw JSON object containing exactly these fields (no markdown w
   "suggested_internal_links": ["List of suggested internal links from this post"],
   "image_alt_text": "Descriptive, keyword-aligned alt text for the featured image",
   "social_sharing_title": "Optimized headline for social platforms",
-  "social_sharing_description": "Engaging summary for social platforms"
+  "social_sharing_description": "Engaging summary for social platforms",
+  "story_metadata": {
+    "topic": "Specific subject/domain of today's article",
+    "characters": ["Main character(s), historical figure(s), or 'Original fiction: <name>'"],
+    "circumstance": "Core life-changing circumstance or turning point explored",
+    "emotional_theme": "Specific emotional arc and takeaway",
+    "storytelling_structure": "e.g. Original Fiction | Verified Real-Life | Historical Account | Scientific Study | Word Study | Monster Storytelling | Faith & Community",
+    "introduction_hook": "1-sentence summary of the opening scene",
+    "metaphor": "Central visual or conceptual metaphor used",
+    "conclusion_takeaway": "1-sentence summary of the closing reflection"
+  }
 }`;
 
         const articlePayload = {
@@ -888,13 +936,30 @@ You must return a raw JSON object containing exactly these fields (no markdown w
                         suggested_internal_links: { type: "array", items: { type: "string" } },
                         image_alt_text: { type: "string" },
                         social_sharing_title: { type: "string" },
-                        social_sharing_description: { type: "string" }
+                        social_sharing_description: { type: "string" },
+                        story_metadata: {
+                            type: "object",
+                            properties: {
+                                topic: { type: "string" },
+                                characters: { type: "array", items: { type: "string" } },
+                                circumstance: { type: "string" },
+                                emotional_theme: { type: "string" },
+                                storytelling_structure: { type: "string" },
+                                introduction_hook: { type: "string" },
+                                metaphor: { type: "string" },
+                                conclusion_takeaway: { type: "string" }
+                            },
+                            required: [
+                                "topic", "characters", "circumstance", "emotional_theme",
+                                "storytelling_structure", "introduction_hook", "metaphor", "conclusion_takeaway"
+                            ]
+                        }
                     },
                     required: [
                         "title", "desc", "tag", "body", "image_prompt",
                         "meta_title", "meta_description", "url_slug", "primary_keyword",
                         "secondary_keywords", "search_intent_classification", "suggested_internal_links",
-                        "image_alt_text", "social_sharing_title", "social_sharing_description"
+                        "image_alt_text", "social_sharing_title", "social_sharing_description", "story_metadata"
                     ]
                 }
             }
@@ -1155,7 +1220,8 @@ STRICT VISUAL DIRECTION & CONSTRAINTS:
             suggested_internal_links: generatedArticle.suggested_internal_links || [],
             image_alt_text: generatedArticle.image_alt_text,
             social_sharing_title: generatedArticle.social_sharing_title,
-            social_sharing_description: generatedArticle.social_sharing_description
+            social_sharing_description: generatedArticle.social_sharing_description,
+            story_metadata: generatedArticle.story_metadata || null
         };
 
         articles = articles.filter(a => a.id !== articleId);
