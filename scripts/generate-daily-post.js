@@ -838,8 +838,11 @@ Every blog post must be optimized for search engine discoverability (Google, AI-
 
 Your writing must strictly follow these instructions:
 1. Tone: Follow the brand voice tone guidelines (Honest, emotionally alive, encouraging, conversational, direct).
-2. Structure: Follow the search optimization guidelines while preserving the narrative arc (Opening human story/scene -> Honest struggle & emotional shift -> Transformation & new possibilities -> Excitement for a different version of life -> Takeaway action challenge -> FAQ -> Closing signature).
-3. Length: 320 - 500 words. Paced with short, powerful sentences and breathing room for real storytelling.
+2. Narrative Depth & Structure: Follow the search optimization guidelines while crafting a deeply developed story arc:
+   - Fully develop characters, circumstances, emotional experiences, turning points, discoveries, and meaningful conclusions.
+   - Include practical reflections readers can genuinely apply to their own lives.
+   - Keep paragraphs scannable (2-4 sentences), mixing short punchy beats with rich narrative scenes.
+3. Length & Quality Discipline: Target approximately 1,800 - 2,500 words when appropriate for the story. Always prioritize quality, emotional truth, and vivid storytelling over hitting a word count—NEVER pad articles with filler or repetitive motivational statements.
 4. Closing Signature: End the body text with this exact signature quote: "Much love, party people! That was awesome, the next one will only be better!"
 
 You must return a raw JSON object containing exactly these fields (no markdown wrapper, just JSON):
@@ -1019,7 +1022,7 @@ ARTICLE CONTEXT:
 - Title: "${generatedArticle.title}"
 - Summary/Description: "${generatedArticle.desc}"
 - Key Topic & Metaphor: "${generatedArticle.primary_keyword || generatedArticle.tag}"
-- Article Excerpt: "${(generatedArticle.body || '').replace(/<[^>]+>/g, ' ').slice(0, 400).trim()}..."
+- Article Excerpt: "${(generatedArticle.body || '').replace(/<[^>]+>/g, ' ').slice(0, 900).trim()}..."
 
 STRICT VISUAL DIRECTION & CONSTRAINTS:
 1. Resonate Directly with Content: The artwork MUST visually express the specific topic, metaphor, and title of this post in a tangible, symbolic form (e.g. if the post is about energy cycles, show rhythmic oscillating sculptural waveforms; if about structural freedom, show an elegant architectural framework).
