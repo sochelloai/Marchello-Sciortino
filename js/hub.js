@@ -5,7 +5,7 @@ const Hub = {
     articles: [],
     tags: ["All", "Story Notes", "AI and Accessibility", "Lessons From Limitation", "Tools I Use", "Daily Inspiration"],
     activeTag: "All",
-    version: "20261216-v19",
+    version: "20261216-v20",
 
     async init() {
         this.tagFilters = document.getElementById('hub-tag-filters');
@@ -273,9 +273,29 @@ const Hub = {
 
             modal.classList.add('active');
             modal.setAttribute('aria-hidden', 'false');
-            
-            const closeBtn = modal.querySelector('.modal-close-btn');
-            if (closeBtn) closeBtn.focus();
+
+            // Always load every blog post from the very top of the modal window
+            const modalContent = modal.querySelector('.modal-content');
+            const modalBody = modal.querySelector('.modal-body');
+            const resetModalScroll = () => {
+                modal.scrollTop = 0;
+                if (modalContent) modalContent.scrollTop = 0;
+                if (modalBody) modalBody.scrollTop = 0;
+                body.scrollTop = 0;
+            };
+            resetModalScroll();
+            requestAnimationFrame(() => {
+                resetModalScroll();
+                const closeBtn = modal.querySelector('.modal-close-btn');
+                if (closeBtn) {
+                    try {
+                        closeBtn.focus({ preventScroll: true });
+                    } catch (_) {
+                        closeBtn.focus();
+                        resetModalScroll();
+                    }
+                }
+            });
 
             // Set up Copy to Clipboard logic for both top and bottom buttons
             setTimeout(() => {
