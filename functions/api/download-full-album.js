@@ -1,5 +1,7 @@
+import { verifyAlbumDownloadToken } from "../_security.js";
+
 export async function onRequest(context) {
-    const { request } = context;
+    const { request, env } = context;
 
     // Enforce allowed HTTP methods: only GET and HEAD
     if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -16,6 +18,24 @@ export async function onRequest(context) {
     const url = new URL(request.url);
     const origin = url.origin;
 
+    // Strictly require a valid, unexpired HMAC token issued by /api/submit-free-gifts
+    const token = url.searchParams.get('token') || '';
+    const verification = await verifyAlbumDownloadToken(token, env);
+    if (!verification.valid) {
+        return new Response(
+            request.method === 'HEAD' ? null : (verification.error || 'This download link is invalid or has expired. Please submit the Free Gifts form to get a fresh link.'),
+            {
+                status: 403,
+                headers: {
+                    'Content-Type': 'text/plain; charset=utf-8',
+                    'Cache-Control': 'no-store, no-cache, must-revalidate',
+                    'X-Content-Type-Options': 'nosniff',
+                    'X-Robots-Tag': 'noindex, nofollow'
+                }
+            }
+        );
+    }
+
     // Fast-path for HEAD requests
     if (request.method === 'HEAD') {
         return new Response(null, {
@@ -23,7 +43,7 @@ export async function onRequest(context) {
                 "Content-Type": "application/zip",
                 "Content-Disposition": 'attachment; filename="Win_Anyway_Full_Album_Marchello_Sciortino.zip"',
                 "Content-Length": "66156645",
-                "Cache-Control": "public, max-age=86400",
+                "Cache-Control": "private, no-store, no-cache, must-revalidate",
                 "X-Content-Type-Options": "nosniff",
                 "X-Robots-Tag": "noindex, nofollow"
             }
@@ -81,7 +101,7 @@ export async function onRequest(context) {
                 "Content-Type": "application/zip",
                 "Content-Disposition": 'attachment; filename="Win_Anyway_Full_Album_Marchello_Sciortino.zip"',
                 "Content-Length": "66156645",
-                "Cache-Control": "public, max-age=86400",
+                "Cache-Control": "private, no-store, no-cache, must-revalidate",
                 "X-Content-Type-Options": "nosniff",
                 "X-Robots-Tag": "noindex, nofollow"
             }

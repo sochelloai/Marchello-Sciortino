@@ -5418,9 +5418,27 @@ async function directDownloadFile(fileUrl, suggestedFilename, btn) {
     restoreBtn('✓ Download Started!');
 }
 
-// Downloads the real 10-track zipped folder directly without leaving the page
-async function downloadFullAlbumZip(btn) {
+function getValidAlbumDownloadUrl() {
+    const state = window.__msAlbumDownload;
+    if (!state || !state.url || !state.expiresAt) return null;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (nowSec >= Number(state.expiresAt) - 5) {
+        window.__msAlbumDownload = null;
+        return null;
+    }
+    return state.url;
+}
+
+// Downloads the real 10-track zipped folder directly without leaving the page (requires valid expiring token)
+async function downloadFullAlbumZip(btn, signedUrl = null) {
     if (!btn) btn = document.querySelector('.btn-download-full-album, .js-full-album-btn');
+    const activeAlbumUrl = signedUrl || getValidAlbumDownloadUrl();
+    if (!activeAlbumUrl) {
+        const title = (btn && btn.getAttribute('data-title')) || 'Win Anyway (Full Album)';
+        openUnlockModal('action:download-full-album', title, 'Win_Anyway_Full_Album_Marchello_Sciortino.zip');
+        return;
+    }
+
     const originalText = btn ? btn.innerHTML : `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> <span class="full-album-btn-text-desktop">DOWNLOAD FULL ALBUM (ALL 10 TRACKS - ZIP)</span><span class="full-album-btn-text-mobile">Download all</span>`;
 
     if (btn) {
@@ -5433,7 +5451,7 @@ async function downloadFullAlbumZip(btn) {
     // On mobile devices (or in production), trigger server stream directly for zero RAM footprint
     const triggerServerStream = () => {
         if (isMobile) {
-            window.location.href = '/api/download-full-album';
+            window.location.href = activeAlbumUrl;
             if (btn) {
                 btn.innerHTML = `✓ <span class="full-album-btn-text-desktop">Zipped Album Download Started!</span><span class="full-album-btn-text-mobile">Download started!</span>`;
                 setTimeout(() => {
@@ -5451,7 +5469,7 @@ async function downloadFullAlbumZip(btn) {
         downloadLink.style.left = '-9999px';
         downloadLink.style.top = '0';
         downloadLink.style.opacity = '0';
-        downloadLink.href = '/api/download-full-album';
+        downloadLink.href = activeAlbumUrl;
         downloadLink.download = 'Win_Anyway_Full_Album_Marchello_Sciortino.zip';
         downloadLink.setAttribute('download', 'Win_Anyway_Full_Album_Marchello_Sciortino.zip');
         downloadLink.addEventListener('click', (e) => e.stopPropagation());
@@ -5477,9 +5495,9 @@ async function downloadFullAlbumZip(btn) {
         return;
     }
 
-    // On localhost: verify if /api/download-full-album exists, else assemble chunks locally
+    // On localhost: verify if /api/download-full-album exists with signed token, else assemble chunks locally
     try {
-        const check = await fetch('/api/download-full-album', { method: 'HEAD' });
+        const check = await fetch(activeAlbumUrl, { method: 'HEAD' });
         if (check.ok) {
             triggerServerStream();
             return;
@@ -5768,19 +5786,18 @@ document.addEventListener('click', (e) => {
         }
     }
 
-    // 1. Full Album Download Button (MP3 Media)
+    // 1. Full Album Download Button (MP3 Media) — requires a valid, unexpired server-signed token
     const fullAlbumBtn = e.target.closest('.btn-download-full-album, .js-full-album-btn');
     if (fullAlbumBtn) {
         e.preventDefault();
         e.stopPropagation();
-        const currentSlug = window.location.pathname.replace(/^\/|\/$/g, '');
-        const isUnlocked = isAlbumPageUnlocked(currentSlug) || isFreeGiftsSessionUnlocked();
-        if (!isUnlocked) {
+        const activeAlbumUrl = getValidAlbumDownloadUrl();
+        if (!activeAlbumUrl) {
             const title = fullAlbumBtn.getAttribute('data-title') || 'Win Anyway (Full Album)';
             openUnlockModal('action:download-full-album', title, 'Win_Anyway_Full_Album_Marchello_Sciortino.zip');
             return;
         }
-        downloadFullAlbumZip(fullAlbumBtn);
+        downloadFullAlbumZip(fullAlbumBtn, activeAlbumUrl);
         return;
     }
 
@@ -5909,6 +5926,14 @@ document.addEventListener('submit', async (e) => {
             const result = await response.json();
             console.log("[Free Gifts API] Access granted.");
 
+            // Store expiring signed full-album download URL strictly in JS memory (never localStorage/cookies)
+            if (result && result.albumDownloadUrl && result.albumDownloadExpiresAt) {
+                window.__msAlbumDownload = {
+                    url: result.albumDownloadUrl,
+                    expiresAt: result.albumDownloadExpiresAt
+                };
+            }
+
             // Submission succeeded: clean up email from DOM immediately (Zero browser email retention constraint)
             if (emailInput) {
                 emailInput.value = '';
@@ -5966,6 +5991,9 @@ document.addEventListener('submit', async (e) => {
                         window.scrollTo({ top: savedScroll, behavior: 'instant' });
                     });
                 }
+                if (targetUrl === 'action:download-full-album' && result && result.albumDownloadUrl) {
+                    downloadFullAlbumZip(document.querySelector('.btn-download-full-album, .js-full-album-btn'), result.albumDownloadUrl);
+                }
                 return;
             }
 
@@ -5992,7 +6020,7 @@ document.addEventListener('submit', async (e) => {
 
                 if (targetUrl === 'action:download-full-album') {
                     finalFilename = 'Win_Anyway_Full_Album_Marchello_Sciortino.zip';
-                    directApiUrl = '/api/download-full-album';
+                    directApiUrl = (result && result.albumDownloadUrl) || getValidAlbumDownloadUrl() || '';
                 } else if (targetUrl) {
                     let cleanPath = targetUrl;
                     try {
@@ -6026,7 +6054,7 @@ document.addEventListener('submit', async (e) => {
                 // Automatically trigger download in parallel
                 if (targetUrl) {
                     if (targetUrl === 'action:download-full-album') {
-                        downloadFullAlbumZip(document.querySelector('.btn-download-full-album, .js-full-album-btn'));
+                        downloadFullAlbumZip(document.querySelector('.btn-download-full-album, .js-full-album-btn'), (result && result.albumDownloadUrl) || null);
                     } else if (targetUrl !== '#' && !targetUrl.endsWith('#') && targetUrl !== 'action:unlock-album') {
                         directDownloadFile(targetUrl, finalFilename, null);
                     }

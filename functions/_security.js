@@ -456,6 +456,70 @@ export async function verifyAttachmentSignature(storageKey, exp, originalName, s
 }
 
 /**
+ * Constant-time string comparison to prevent timing attacks on HMAC signatures.
+ */
+function timingSafeEqualStr(a, b) {
+    if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) {
+        return false;
+    }
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) {
+        diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    }
+    return diff === 0;
+}
+
+/**
+ * Generates an expiring, HMAC-SHA256 signed download token for /api/download-full-album.
+ * Contains zero email or PII; expires after ttlSeconds (default 15 minutes).
+ */
+export async function generateAlbumDownloadToken(env, ttlSeconds = 900) {
+    const secret = (env && (env.ALBUM_DOWNLOAD_SECRET || env.ATTACHMENT_SIGNING_SECRET || env.CLICKFUNNELS_API_KEY)) || "marchello-dev-album-token-key";
+    const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
+    const nonce = crypto.randomUUID
+        ? crypto.randomUUID().replace(/-/g, "")
+        : (Math.random().toString(36).slice(2) + Date.now().toString(36));
+    const message = `full-album:${exp}:${nonce}`;
+    const sig = await computeAttachmentHmac(secret, message);
+    const token = `${exp}.${nonce}.${sig}`;
+    return {
+        token,
+        exp,
+        expiresInSeconds: ttlSeconds,
+        url: `/api/download-full-album?token=${encodeURIComponent(token)}`
+    };
+}
+
+/**
+ * Verifies an expiring HMAC-SHA256 download token for /api/download-full-album.
+ */
+export async function verifyAlbumDownloadToken(token, env) {
+    if (!token || typeof token !== "string") {
+        return { valid: false, error: "Download link requires submitting the Free Gifts form first." };
+    }
+    const parts = token.trim().split(".");
+    if (parts.length !== 3) {
+        return { valid: false, error: "Invalid download link. Please submit the Free Gifts form to get a fresh link." };
+    }
+    const [expStr, nonce, sig] = parts;
+    const exp = parseInt(expStr, 10);
+    if (!/^\d+$/.test(expStr) || isNaN(exp) || exp <= 0 || !nonce || !/^[a-f0-9]{64}$/i.test(sig)) {
+        return { valid: false, error: "Invalid download link. Please submit the Free Gifts form to get a fresh link." };
+    }
+    const now = Math.floor(Date.now() / 1000);
+    if (now > exp) {
+        return { valid: false, error: "This download link has expired. Please submit the Free Gifts form again to get a fresh link." };
+    }
+    const secret = (env && (env.ALBUM_DOWNLOAD_SECRET || env.ATTACHMENT_SIGNING_SECRET || env.CLICKFUNNELS_API_KEY)) || "marchello-dev-album-token-key";
+    const message = `full-album:${exp}:${nonce}`;
+    const expectedSig = await computeAttachmentHmac(secret, message);
+    if (!timingSafeEqualStr(sig.toLowerCase(), expectedSig.toLowerCase())) {
+        return { valid: false, error: "Invalid or unauthorized download link. Please submit the Free Gifts form first." };
+    }
+    return { valid: true, exp };
+}
+
+/**
  * Safely reads and logs upstream error responses with email and PII redaction.
  */
 export async function logSanitizedError(serviceName, stepName, response) {

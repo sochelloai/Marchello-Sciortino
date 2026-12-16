@@ -45,6 +45,7 @@ import {
     verifyTurnstileToken,
     createErrorResponse,
     createSuccessResponse,
+    generateAlbumDownloadToken,
     logSanitizedError
 } from "../_security.js";
 
@@ -79,10 +80,13 @@ export async function onRequestPost(context) {
         const isLocal = request.url.includes("127.0.0.1") || request.url.includes("localhost");
         if (isLocal) {
             console.log("[Dev Mode] Local development environment: returning mock unlock success.");
+            const devAlbumToken = await generateAlbumDownloadToken(env, 900);
             return createSuccessResponse({
                 message: "Access granted! (Dev Mode)",
                 unlocked: true,
-                isReturning: false
+                isReturning: false,
+                albumDownloadUrl: devAlbumToken.url,
+                albumDownloadExpiresAt: devAlbumToken.exp
             }, request);
         }
         console.error("[Configuration Error] Missing ClickFunnels credentials in environment.");
@@ -355,9 +359,13 @@ export async function onRequestPost(context) {
             }
         }
 
+        const albumDownload = await generateAlbumDownloadToken(env, 900);
+
         return createSuccessResponse({
             contactId: contactId,
             isReturning: isReturning,
+            albumDownloadUrl: albumDownload.url,
+            albumDownloadExpiresAt: albumDownload.exp,
             message: isReturning
                 ? "Welcome back! Your profile is verified and all free gifts are unlocked for your session."
                 : "Welcome! Your free gifts profile is active and all downloads are unlocked for your session."

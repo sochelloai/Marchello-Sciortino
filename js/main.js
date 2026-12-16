@@ -786,7 +786,14 @@ function initFreeGiftsUnlock() {
             }
 
             const result = await response.json();
-            console.log("[Free Gifts API Success]", result);
+            console.log("[Free Gifts API] Access granted.");
+
+            if (result && result.albumDownloadUrl && result.albumDownloadExpiresAt) {
+                window.__msAlbumDownload = {
+                    url: result.albumDownloadUrl,
+                    expiresAt: result.albumDownloadExpiresAt
+                };
+            }
             
             // Clean up email from DOM immediately (Zero browser email retention constraint)
             emailInput.value = '';
