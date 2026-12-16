@@ -5,7 +5,7 @@ const Hub = {
     articles: [],
     tags: ["All", "Story Notes", "AI and Accessibility", "Lessons From Limitation", "Tools I Use", "Daily Inspiration"],
     activeTag: "All",
-    version: "20261112-v18",
+    version: "20261216-v19",
 
     async init() {
         this.tagFilters = document.getElementById('hub-tag-filters');
@@ -265,6 +265,12 @@ const Hub = {
                 </div>
             `;
             
+            // Ensure every link inside the blog post body opens in a new tab safely
+            body.querySelectorAll('.blog-body-html a[href]').forEach(link => {
+                link.setAttribute('target', '_blank');
+                link.setAttribute('rel', 'noopener noreferrer');
+            });
+
             modal.classList.add('active');
             modal.setAttribute('aria-hidden', 'false');
             

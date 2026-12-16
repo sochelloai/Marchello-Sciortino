@@ -1048,7 +1048,7 @@ Every blog post must be optimized for search engine discoverability (Google, AI-
      - "/chelloai" (ChelloAI helper)
      - "/accessible-aim" (Accessible AIM initiative)
      - Specific article IDs from the recent posts list above (e.g. "/hub" or linking to previous article IDs like "acceptance", "skydiving", "avatar", "win-matrix").
-     Format links as: <a href="/story">my story</a>. Do NOT include domain names in internal links.
+     Format links as: <a href="/story" target="_blank" rel="noopener noreferrer">my story</a>. ALL links in blog posts (both internal and external) MUST include target="_blank" rel="noopener noreferrer" so they open in a new tab. Do NOT include domain names in internal links.
    - External Links: Include natural links to authoritative resources when relevant (e.g., <a href="https://www.limitationstoliberation.com/" target="_blank">"Limitations to Liberation" book</a>${isHiggsfieldDay ? `, <a href="${HIGGSFIELD_AFFILIATE_URL}" target="_blank" rel="noopener noreferrer">${selectedAnchorText}</a>` : ''}, or <a href="/accessible-aim">Accessible AIM</a>).
    - Resonant Conclusion: End with a fresh, emotionally earned closing image or reflection (never a predictable formulaic summary) paired with a natural call-to-action and contextual links.
 
@@ -1219,8 +1219,19 @@ You must return a raw JSON object containing exactly these fields (no markdown w
             }
         }
 
+        // Programmatic enforcement: all links in blog posts must open in a new tab safely
+        const enforceNewTabLinks = (html) => {
+            if (!html) return html;
+            return html.replace(/<a\b([^>]*?)>/gi, (match, attrs) => {
+                let updated = attrs.replace(/\s*target\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+                updated = updated.replace(/\s*rel\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+                return `<a${updated} target="_blank" rel="noopener noreferrer">`;
+            });
+        };
+
         // Programmatic enforcement of closing signature (bold, italicized, in quotes)
         if (generatedArticle.body) {
+            generatedArticle.body = enforceNewTabLinks(generatedArticle.body);
             const signatureCleanRegex = /<p[^>]*>\s*(<strong>|<em>|"|'|“|”)*\s*Much\s*love,?\s*party\s*people!.*?(<\/strong>|<\/em>|"|'|“|”)*\s*<\/p>/gi;
             generatedArticle.body = generatedArticle.body.replace(signatureCleanRegex, "");
 
@@ -1314,6 +1325,7 @@ Return ONLY the complete, improved raw JSON object matching the exact schema.`;
                     : `${generatedArticle.body}\n${endorsementParagraph}`;
             }
             if (generatedArticle.body) {
+                generatedArticle.body = enforceNewTabLinks(generatedArticle.body);
                 const signatureCleanRegex = /<p[^>]*>\s*(<strong>|<em>|"|'|“|”)*\s*Much\s*love,?\s*party\s*people!.*?(<\/strong>|<\/em>|"|'|“|”)*\s*<\/p>/gi;
                 generatedArticle.body = generatedArticle.body.replace(signatureCleanRegex, "");
                 const nakedRegex = /"??Much\s*love,?\s*party\s*people!.*?better!"??/gi;
