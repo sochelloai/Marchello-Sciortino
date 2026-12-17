@@ -5,7 +5,7 @@ const Hub = {
     articles: [],
     tags: ["All", "Story Notes", "AI and Accessibility", "Lessons From Limitation", "Tools I Use", "Daily Inspiration"],
     activeTag: "All",
-    version: "20261216-v20",
+    version: "20261217-v21",
 
     async init() {
         this.tagFilters = document.getElementById('hub-tag-filters');
@@ -138,6 +138,7 @@ const Hub = {
             card.className = 'card';
             card.style.display = 'flex';
             card.style.flexDirection = 'column';
+            card.style.height = '100%';
             card.style.overflow = 'hidden';
             card.style.padding = '0'; // reset standard card padding to make image bleed
             
@@ -156,9 +157,9 @@ const Hub = {
                 ` : ''}
                 <div style="padding: var(--spacing-md); display: flex; flex-direction: column; flex: 1;">
                     <span class="section-tag" style="font-size:0.8rem; margin-bottom: 8px; display: inline-block;">${art.tag}</span>
-                    <h3 class="card-title" style="margin-top:0; font-size:1.3rem; margin-bottom: 10px; line-height: 1.3;">${art.title}</h3>
-                    <p style="font-size:0.9rem; color:var(--color-gray-steel); margin-bottom:15px; line-height: 1.5;">${art.desc}</p>
-                    <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--color-gray-border); padding-top:12px; margin-top:auto; width: 100%;">
+                    <h3 class="card-title" style="margin: 0; font-size:1.3rem; line-height: 1.3;">${art.title}</h3>
+                    <p style="font-size:0.9rem; color:var(--color-gray-steel); margin: auto 0; padding: 14px 0; line-height: 1.5;">${art.desc}</p>
+                    <div style="display:flex; justify-content:space-between; align-items:center; border-top:1px solid var(--color-gray-border); padding-top:12px; margin-top: 0; width: 100%;">
                         <span style="font-size:0.8rem; color:var(--color-gray-steel);">${art.date}</span>
                         <button class="btn btn-outline-teal" style="padding: 6px 12px; font-size:0.8rem;" aria-label="Read ${art.title}">Read Article</button>
                     </div>
