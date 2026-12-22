@@ -271,6 +271,16 @@ function shouldFeatureHiggsfield(date, articlesList = []) {
     return false;
 }
 
+// Determine if today should reference "Limitations to Liberation" / its steps (at most once every 7 days)
+function shouldFeatureLimitationsBook(articlesList = []) {
+    const trailing6 = articlesList.slice(-6);
+    const mentionedRecently = trailing6.some(p => {
+        const b = p?.body || '';
+        return /limitationstoliberation\.com|limitations?\s+to\s+liberation|limitation\s+liberation\s+lifestyle|7\s+shifts/i.test(b);
+    });
+    return !mentionedRecently;
+}
+
 // Select varied anchor text based on date seed while guaranteeing no consecutive duplicate anchors
 function getHiggsfieldAnchorText(seedNumber, articlesList = []) {
     let idx = Math.abs(seedNumber) % HIGGSFIELD_ANCHOR_VARIATIONS.length;
@@ -623,8 +633,8 @@ async function processAndSaveBlogImages(imageBuffer, imageSlug, blogAssetsDir) {
     return `assets/blog/${imageSlug}.webp`;
 }
 
-// Deterministic pre-publish quality-control checks (readability, SEO, links, originality, depth)
-function runProgrammaticQualityChecks(article, { diversityWindow = [], isHiggsfieldDay = false } = {}) {
+// Deterministic pre-publish quality-control checks (readability, SEO, links, originality, depth, cadence rules)
+function runProgrammaticQualityChecks(article, { diversityWindow = [], isHiggsfieldDay = false, isLimitationsBookDay = false } = {}) {
     const issues = [];
     const warnings = [];
     const allowedTags = ["Story Notes", "AI and Accessibility", "Lessons From Limitation", "Tools I Use", "Daily Inspiration"];
@@ -681,6 +691,30 @@ function runProgrammaticQualityChecks(article, { diversityWindow = [], isHiggsfi
         issues.push(`Insufficient paragraph structure (${paragraphCount} <p> tags) for readable long-form storytelling.`);
     }
 
+    // Strip Chello AI sign-off & Glossary when checking main narrative rules
+    const mainStoryHtml = body.split(/<p class="chello-ai-signoff"/i)[0].split(/<section class="blog-glossary"/i)[0];
+    const mainStoryPlain = mainStoryHtml.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+
+    // Strict ban: never talk about self-pity
+    if (/\bself[\s-]?pity(?:ing)?\b/i.test(plainBody)) {
+        issues.push('Article mentions "self-pity", which is strictly forbidden. Remove all references to self-pity.');
+    }
+
+    // "Limitations to Liberation" / 7 shifts cadence: only once every 7 days
+    if (!isLimitationsBookDay && /limitationstoliberation\.com|limitations?\s+to\s+liberation|limitation\s+liberation\s+lifestyle|7\s+shifts/i.test(mainStoryHtml)) {
+        issues.push('"Limitations to Liberation" (and its steps/shifts) is only allowed once every 7 days and was referenced too recently. Remove it from today\'s post.');
+    }
+
+    // AI tools cadence: only 3 times a week with Higgsfield AI (excluding the Chello AI sign-off)
+    if (!isHiggsfieldDay) {
+        if (mainStoryHtml.includes(HIGGSFIELD_AFFILIATE_URL) || /\bhiggsfield\b/i.test(mainStoryPlain)) {
+            issues.push('Today is not a scheduled Higgsfield/AI tools day. Remove Higgsfield from today\'s post.');
+        }
+        if (/\b(ai tools?|artificial intelligence|ai assistants?|ai platforms?|ai workflows?|generative ai|chatgpt|claude|midjourney)\b/i.test(mainStoryPlain)) {
+            issues.push('Today is not a scheduled AI tools day (AI tools are only discussed 3x/week alongside Higgsfield AI). Rewrite without mentioning AI tools in the main story.');
+        }
+    }
+
     // Opening cliché & generic AI intro check
     if (/^(in today'?s fast-paced|in the modern era|when physical energy dips|struggling to bring)/i.test(plainBody)) {
         issues.push("Opening uses a banned generic/repetitive motivational cliché.");
@@ -710,6 +744,7 @@ function runProgrammaticQualityChecks(article, { diversityWindow = [], isHiggsfi
     const curTitle = norm(article.title);
     const curKeyword = norm(article.primary_keyword);
     const curOpening = norm(plainBody.slice(0, 80));
+    const curEmotion = norm(article.story_metadata?.primary_emotion || article.story_metadata?.emotional_theme || "");
 
     for (const prev of diversityWindow) {
         if (curTitle && curTitle === norm(prev.title)) {
@@ -727,11 +762,19 @@ function runProgrammaticQualityChecks(article, { diversityWindow = [], isHiggsfi
             issues.push(`Primary keyword "${article.primary_keyword}" was already used recently on ${prev.date} ("${prev.title}").`);
             break;
         }
+        const prevEmotion = norm(prev.story_metadata?.primary_emotion || "");
+        if (curEmotion && prevEmotion && curEmotion === prevEmotion) {
+            issues.push(`Primary emotion "${article.story_metadata?.primary_emotion}" was already used on ${prev.date} ("${prev.title}"). Choose a distinct emotion for today's post.`);
+            break;
+        }
     }
 
-    // Verify story_metadata present for diversity ledger continuity
-    if (!article.story_metadata || !article.story_metadata.topic || !article.story_metadata.circumstance) {
-        issues.push("Missing structured story_metadata required for 90-article diversity tracking.");
+    // Verify story_metadata & glossary_words present
+    if (!article.story_metadata || !article.story_metadata.topic || !article.story_metadata.circumstance || !article.story_metadata.primary_emotion) {
+        issues.push("Missing structured story_metadata (topic, circumstance, primary_emotion) required for 90-article diversity tracking.");
+    }
+    if (!Array.isArray(article.glossary_words) || article.glossary_words.length < 3) {
+        issues.push("Missing glossary_words (at least 3 main words to remember with definitions).");
     }
 
     return {
@@ -884,6 +927,7 @@ async function run() {
         }));
         const circumstancesTracked = uniq(diversityWindow.map(p => p.story_metadata?.circumstance));
         const emotionalThemesTracked = uniq(diversityWindow.map(p => p.story_metadata?.emotional_theme));
+        const primaryEmotionsTracked = uniq(diversityWindow.map(p => p.story_metadata?.primary_emotion));
         const structuresTracked = uniq(diversityWindow.map(p => p.story_metadata?.storytelling_structure));
         const metaphorsTracked = uniq(diversityWindow.map(p => p.story_metadata?.metaphor));
         const introsTracked = uniq(diversityWindow.slice(-20).map(p => p.story_metadata?.introduction_hook || extractIntro(p.body)));
@@ -891,6 +935,7 @@ async function run() {
 
         const diversityLedger = diversityWindow.length > 0 ? `DIVERSITY LEDGER ACROSS LAST ${diversityWindow.length} PUBLISHED ARTICLES (DO NOT REPEAT THESE):
 - Topics / Primary Keywords Used (${topicsTracked.length}): ${topicsTracked.slice(-60).join(' | ')}
+- Primary Emotions Used Recently: ${primaryEmotionsTracked.length > 0 ? primaryEmotionsTracked.join(' | ') : 'None logged yet (pick a fresh, distinct emotion every day)'}
 - Characters / Historical Figures Used: ${charactersTracked.length > 0 ? charactersTracked.join(' | ') : 'None logged yet (vary widely)'}
 - Circumstances Used: ${circumstancesTracked.length > 0 ? circumstancesTracked.join(' | ') : 'None logged yet (vary widely)'}
 - Emotional Themes Used: ${emotionalThemesTracked.length > 0 ? emotionalThemesTracked.join(' | ') : 'None logged yet (vary widely)'}
@@ -917,10 +962,12 @@ async function run() {
             recentPostsContext = "None (this is the first post)";
         }
 
-        // Evaluate Higgsfield affiliate feature for today (at least 3 times a week)
+        // Evaluate Higgsfield / AI tools feature (3 times/week) & "Limitations to Liberation" cadence (once every 7 days)
         const isHiggsfieldDay = shouldFeatureHiggsfield(centralDate, articles);
+        const isLimitationsBookDay = shouldFeatureLimitationsBook(articles);
         const selectedAnchorText = getHiggsfieldAnchorText(dayOfMonth + centralDate.getDay() + (monthIndex * 7), articles);
-        console.log(`Higgsfield Affiliate Feature Scheduled Today: ${isHiggsfieldDay ? 'YES' : 'NO'}`);
+        console.log(`Higgsfield & AI Tools Feature Scheduled Today (3x/week): ${isHiggsfieldDay ? 'YES' : 'NO'}`);
+        console.log(`"Limitations to Liberation" Book Feature Scheduled Today (1x/7 days): ${isLimitationsBookDay ? 'YES' : 'NO'}`);
         if (isHiggsfieldDay) {
             console.log(`Selected Higgsfield Anchor Text: "${selectedAnchorText}"`);
         }
@@ -936,7 +983,8 @@ CORE PHILOSOPHY:
 - Count what God has left in your hands, rather than what was lost. Embrace your constraints as training grounds for focus, innovation, and efficiency.
 
 TONE, CADENCE & STYLE:
-- Tone: Warm, thoughtful, emotionally rich, grounded, authentic, wise, encouraging, resilient, optimistic, and grateful. Never sound victimized, self-pitying, arrogant, condescending, or salesy.
+- Tone: Warm, thoughtful, emotionally rich, grounded, authentic, wise, encouraging, resilient, optimistic, and grateful. Never sound victimized, arrogant, condescending, or salesy.
+- NEVER Talk About Self-Pity: Do NOT mention, discuss, or lecture about "self-pity" anywhere in the article. Focus forward on honest human emotion, courage, curiosity, and action.
 - Human Storyteller Craft: Make every article feel individually written by a thoughtful human storyteller—like a trusted mentor having coffee, not an influencer, preacher, or generic AI content generator. Use natural sensory descriptions, believable dialogue when appropriate (only in clearly identified original fiction or verified quotes—never invent dialogue for real people), meaningful human observations, and smooth transitions between scenes and reflections.
 - Anti-AI & Anti-Formula Discipline: Strictly avoid generic AI motivational phrases, repetitive introductions, excessive rhetorical questions, artificial melodrama, unnecessary headings that chop up the story, and predictable wrap-up conclusions.
 - Cadence: Mix ultra-short sentences (1-3 words) with longer, flowing narrative ones. Use natural contractions (don't, it's, you're, we've, couldn't) to keep the rhythm human and conversational.
@@ -964,8 +1012,9 @@ Every article MUST prioritize emotional, human-centered storytelling—authentic
   * Verify External Facts & Cite Credible Sources: Whenever you reference real people, scientific studies, historical accounts, or external events, verify the facts using Google Search grounding, attribute them clearly, and include credible external links (<a href="https://..." target="_blank" rel="noopener noreferrer">Source Name</a>) only to URLs you verified.
   * Strict Anti-Fabrication Rule: NEVER fabricate people, events, studies, quotations, or source URLs. If an external detail or exact quote cannot be verified, do NOT invent one—use a clearly labeled original fictional story or conceptual narrative instead.
 
-Each post must take the reader through a genuine human arc:
-  * Emotional reality & overcoming adversity (naming the real ache, grief, or disruption honestly—without self-pity or toxic positivity).
+Each post must take the reader through a genuine human arc anchored in a UNIQUE, DISTINCT PRIMARY EMOTION:
+  * DISTINCT EMOTION EVERY DAY: Every single blog post MUST build its relation to a different, specific human emotion (e.g., quiet defiance, curiosity, awe, tenderness, relief, wonder, nostalgia, stubborn joy, vulnerability, anticipation, pride in craft, belonging, forgiveness, restlessness, stillness, resolve, gratitude, courage). Check the Diversity Ledger and NEVER repeat a recently used emotion.
+  * Emotional reality & overcoming adversity (naming the real ache, grief, or disruption honestly—without toxic positivity and without ever mentioning self-pity).
   * Personal transformation (the honest inner shift from mourning what changed to owning who you are becoming).
   * Discovering new meaning & possibilities (uncovering new relationships, interests, independence, creative outlets, and opportunities that only opened because the old path closed).
   * Finding earned excitement in a different version of life (proving you don't need the old life back to build an extraordinary, deeply fulfilling future).
@@ -977,27 +1026,32 @@ Each post must take the reader through a genuine human arc:
    - DO NOT follow a fixed or predictable rotation. Guided by the 90-article Diversity Ledger below, organically choose whichever narrative lens best fits today's fresh subject—whether original fiction (clearly labeled), a verified real-life account, a historical builder/artist, a scientific/neurological discovery, a pop culture or creative case study, a "Philosophy of Confusion" word study & short couplet, "Monster Storytelling" (confronting internal fear as a live lesson), or "Faith & The Master Mathematician" in community.
 3. Weave this story into Marchello's lived voice and worldview (resilience, faith in God, Winning Despite the Odds, and counting what's left in your hands rather than what was lost):
    - Keep Marchello's warm, grounded mentor voice present, while bringing in his personal background (Friedreich's ataxia, wheelchair use, entrepreneurship, creativity) ONLY when it naturally strengthens today's story—never force every post to be about Marchello, and never invent personal memories, achievements, or quotes.
-   - Weave in Marchello's direct "warning" or real-talk—a strong, loving warning against the traps of self-pity, complacency, relying solely on human tools/AI instead of God, or letting parameters become prisons. At least 2 to 3 times a week throughout the generated posts, this warning should be explicit.
-   - Dynamically reference lessons, concepts, or chapters from Marchello's book "Limitations to Liberation" (or "Limitation to Liberation") as a guide for breaking through. Format it as an external link: <a href="https://www.limitationstoliberation.com/" target="_blank">"Limitations to Liberation"</a>.${isHiggsfieldDay ? `
-   - FEATURE HIGGSFIELD AI (AFFILIATE PARTNER):
-     * Today's post MUST organically discuss Marchello's go-to AI creative platform: Higgsfield.
+   - Weave in Marchello's direct "warning" or real-talk—a strong, loving warning against complacency, waiting for ideal conditions, or letting parameters become prisons (NEVER mention self-pity). At least 2 to 3 times a week throughout the generated posts, this warning should be explicit.${isLimitationsBookDay ? `
+   - WEEKLY "LIMITATIONS TO LIBERATION" FEATURE (ONCE EVERY 7 DAYS — TODAY IS THE SCHEDULED DAY):
+     * Today is the once-a-week post that naturally references Marchello's book <a href="https://www.limitationstoliberation.com/" target="_blank" rel="noopener noreferrer">"Limitations to Liberation"</a> (and/or its concepts or steps) as a practical guide for breaking through.` : `
+   - DO NOT REFERENCE "LIMITATIONS TO LIBERATION" OR ITS STEPS TODAY:
+     * "Limitations to Liberation" (and its 7 shifts / Limitation Liberation Lifestyle steps) is ONLY referenced once every 7 days. Do NOT mention the book, its steps, or link to limitationstoliberation.com in today's post.`}${isHiggsfieldDay ? `
+   - FEATURE AI TOOLS & HIGGSFIELD AI (3x/WEEK SCHEDULED DAY — TODAY IS AN AI TOOLS DAY):
+     * Today's post MUST organically discuss AI creative tools and Marchello's go-to AI creative platform: Higgsfield.
      * Real-World Use & Endorsement: Marchello frequently uses Higgsfield for AI image generation, video creation, workflow integration, and design work. It provides an expansive variety of creative tools that act as an empowering creative amplifier and cognitive prosthetic. Share this genuine recommendation ("I use it all the time and it is very great. With a larger variety of AI creative tools, I recommend this.").
      * Exact Required Link & Anchor: You MUST include this exact link with the designated anchor text: <a href="${HIGGSFIELD_AFFILIATE_URL}" target="_blank" rel="noopener noreferrer">${selectedAnchorText}</a>.
-     * Organic Placement: Weave this link naturally into the lesson or action steps where creative systems, visual workflows, or assistive AI tools are discussed.` : ''}
-4. Introduce an opportunity (AI as an accessibility/creative bridge, system automation, funnel building, or creative adapting) that connects emotionally and practically to the story.
+     * Organic Placement: Weave this link naturally into the lesson or action steps where creative systems, visual workflows, or assistive AI tools are discussed.` : `
+   - DO NOT TALK ABOUT AI TOOLS TODAY:
+     * AI tools are ONLY discussed 3 times a week alongside Higgsfield AI. Today is NOT an AI tools day—do NOT mention AI tools, artificial intelligence platforms, or Higgsfield in the main story or reflections. Keep today's story 100% focused on human resilience, creativity, relationships, faith, and practical life shifts.`}
+4. Introduce a practical opportunity (${isHiggsfieldDay ? 'AI as an accessibility/creative bridge via Higgsfield, system automation, funnel building, or creative adapting' : 'creative adapting, human connection, purposeful habits, mentorship, or building smarter daily routines'}) that connects emotionally and practically to the story.
 5. Offer practical guidance.
 6. Point back toward believable, emotionally earned hope—showing that someone does not have to return to their former life to build an extraordinary future filled with new meaning, relationships, independence, and joy.
 
-KEY CONCEPTS TO REFERENCE DYNAMICALLY:
-- Constraint Advantage / Constraint-Based Thinking: Limitations force you to prioritize ruthlessly, focus on high-impact activities, and build automated systems.
+KEY CONCEPTS TO REFERENCE DYNAMICALLY (SELECTIVELY — NEVER FORCE ALL AT ONCE):
+- Constraint Advantage / Constraint-Based Thinking: Limitations force you to prioritize ruthlessly and focus on high-impact activities.
 - 2-Minute Stress Dump: Writing down worries and racing thoughts at night to process stress, slow heart rate, and clear mental clutter.
-- Glucose Wave Approach: Mapping and working with natural energy cycles (Peak Performance Window #1: 10:30 AM–12:30 PM, Peak Performance Window #2: 2:30 PM–4:30 PM, Dip: 12:30 PM–2:00 PM).
-- Limitation Liberation Lifestyle: 7 shifts (Constraint Consciousness, Energy Sovereignty, Emotional Refinement, Problem Structuring, AI Amplification, Systematic Automation, Legacy Impact).
+- Glucose Wave Approach: Mapping and working with natural energy cycles (Peak Performance Window #1: 10:30 AM–12:30 PM, Peak Performance Window #2: 2:30 PM–4:30 PM, Dip: 12:30 PM–2:00 PM).${isLimitationsBookDay ? `
+- Limitation Liberation Lifestyle: 7 shifts from "Limitations to Liberation" (Constraint Consciousness, Energy Sovereignty, Emotional Refinement, Problem Structuring, AI Amplification, Systematic Automation, Legacy Impact) — allowed today because today is the once-per-7-days feature.` : ''}
 - Grandpa Sciortino's Basement Practice: Dr. Anthony J. Sciortino chiropractic practice, teaching Marchello to "weigh his blessings".
 
 BRAND VOCABULARY & STRICT CONSTRAINTS:
 - Frequently Use: Purpose, Calling, Opportunity, Perspective, Wisdom, Faith, Resilience, Possibility, Creator, Build, Serve, Encourage, Multiply, Gratitude, Innovation, Strength, Hope, Growth, Guide, Equip.
-- NEVER Use (Banned AI tells, clichés & jargon): stewardship, empower, empowerment, leverage (metaphorically), holistic, holistically, synergy, synergistic, paradigm, paradigm shift, catalyst, delve, dive deep, deeply (as intensifier), foster, nurture, elevate, transform, revolutionize, unlock, unleash, navigate (metaphorically), crucial, vital, paramount, invaluable, seamless, seamlessly, meticulous, meticulously, dynamic, testament, beacon, tapestry, landscape, heartbeat, furthermore, moreover, in addition, in summary, in conclusion.
+- NEVER Use (Banned AI tells, clichés & jargon): self-pity, self-pitying, stewardship, empower, empowerment, leverage (metaphorically), holistic, holistically, synergy, synergistic, paradigm, paradigm shift, catalyst, delve, dive deep, deeply (as intensifier), foster, nurture, elevate, transform, revolutionize, unlock, unleash, navigate (metaphorically), crucial, vital, paramount, invaluable, seamless, seamlessly, meticulous, meticulously, dynamic, testament, beacon, tapestry, landscape, heartbeat, furthermore, moreover, in addition, in summary, in conclusion.
 - NEVER Use opening clichés like "In today's fast-paced digital world..." or "In the modern era...".
 - NEVER use anaphora, rhyming patterns of three, or negative contrast parallelism ("it's not X, it's Y"). Frame positively and directly instead.
 
@@ -1049,8 +1103,8 @@ Every blog post must be optimized for search engine discoverability (Google, AI-
      - "/accessible-aim" (Accessible AIM initiative)
      - Specific article IDs from the recent posts list above (e.g. "/hub" or linking to previous article IDs like "acceptance", "skydiving", "avatar", "win-matrix").
      Format links as: <a href="/story" target="_blank" rel="noopener noreferrer">my story</a>. ALL links in blog posts (both internal and external) MUST include target="_blank" rel="noopener noreferrer" so they open in a new tab. Do NOT include domain names in internal links.
-   - External Links: Include natural links to authoritative resources when relevant (e.g., <a href="https://www.limitationstoliberation.com/" target="_blank">"Limitations to Liberation" book</a>${isHiggsfieldDay ? `, <a href="${HIGGSFIELD_AFFILIATE_URL}" target="_blank" rel="noopener noreferrer">${selectedAnchorText}</a>` : ''}, or <a href="/accessible-aim">Accessible AIM</a>).
-   - Resonant Conclusion: End with a fresh, emotionally earned closing image or reflection (never a predictable formulaic summary) paired with a natural call-to-action and contextual links.
+   - External Links: Include natural links to authoritative external articles/sources used in generating this post${isLimitationsBookDay ? `, plus <a href="https://www.limitationstoliberation.com/" target="_blank" rel="noopener noreferrer">"Limitations to Liberation" book</a>` : ''}${isHiggsfieldDay ? `, plus <a href="${HIGGSFIELD_AFFILIATE_URL}" target="_blank" rel="noopener noreferrer">${selectedAnchorText}</a>` : ''}, or <a href="/accessible-aim" target="_blank" rel="noopener noreferrer">Accessible AIM</a>.
+   - Resonant Conclusion: End with a fresh, emotionally earned closing image or reflection (never a predictable formulaic summary) paired with a natural call-to-action and contextual links. (Note: Do NOT manually write the Chello AI sign-off or the Glossary HTML inside "body"—provide "glossary_words" and "sourced_resources" in the JSON fields and the publisher will format and append the Chello AI sign-off and Glossary of Resources & Main Words to Remember cleanly at the very end.)
 
 Your writing must strictly follow these instructions:
 1. Title Craft: Every blog "title" MUST be short, powerful, enticing, and interest-provoking—like a great song name (ideally 2-6 words, under 50 characters, no clunky colons or long subtitles). Put full SEO keyword phrasing in "meta_title", while keeping the visible "title" magnetic and memorable.
@@ -1081,6 +1135,7 @@ You must return a raw JSON object containing exactly these fields (no markdown w
   "social_sharing_description": "Engaging summary for social platforms",
   "story_metadata": {
     "topic": "Specific subject/domain of today's article",
+    "primary_emotion": "Single distinct core emotion explored today (must differ from recent posts, e.g. 'Quiet Defiance', 'Wonder', 'Tenderness', 'Stubborn Joy', 'Curiosity', 'Relief', 'Belonging')",
     "characters": ["Main character(s) or real figure(s) with brief age/profession/background, e.g. 'Original fiction: Elena, 58, retired violinist' or 'Verified historical: Ludwig van Beethoven'"],
     "circumstance": "Core life-changing circumstance or turning point explored",
     "emotional_theme": "Specific emotional arc and takeaway",
@@ -1088,7 +1143,13 @@ You must return a raw JSON object containing exactly these fields (no markdown w
     "introduction_hook": "1-sentence summary of the opening scene",
     "metaphor": "Central visual or conceptual metaphor used",
     "conclusion_takeaway": "1-sentence summary of the closing reflection"
-  }
+  },
+  "glossary_words": [
+    { "word": "Key term or memorable word from today's story", "definition": "Clear, warm 1-sentence explanation of what it means in this story" }
+  ],
+  "sourced_resources": [
+    { "title": "Exact title of verified external article or source used in generating this post", "url": "https://verified-direct-link-to-article" }
+  ]
 }`;
 
         const articlePayload = {
@@ -1121,6 +1182,7 @@ You must return a raw JSON object containing exactly these fields (no markdown w
                             type: "object",
                             properties: {
                                 topic: { type: "string" },
+                                primary_emotion: { type: "string" },
                                 characters: { type: "array", items: { type: "string" } },
                                 circumstance: { type: "string" },
                                 emotional_theme: { type: "string" },
@@ -1130,16 +1192,39 @@ You must return a raw JSON object containing exactly these fields (no markdown w
                                 conclusion_takeaway: { type: "string" }
                             },
                             required: [
-                                "topic", "characters", "circumstance", "emotional_theme",
+                                "topic", "primary_emotion", "characters", "circumstance", "emotional_theme",
                                 "storytelling_structure", "introduction_hook", "metaphor", "conclusion_takeaway"
                             ]
+                        },
+                        glossary_words: {
+                            type: "array",
+                            items: {
+                                type: "object",
+                                properties: {
+                                    word: { type: "string" },
+                                    definition: { type: "string" }
+                                },
+                                required: ["word", "definition"]
+                            }
+                        },
+                        sourced_resources: {
+                            type: "array",
+                            items: {
+                                type: "object",
+                                properties: {
+                                    title: { type: "string" },
+                                    url: { type: "string" }
+                                },
+                                required: ["title", "url"]
+                            }
                         }
                     },
                     required: [
                         "title", "desc", "tag", "body", "image_prompt",
                         "meta_title", "meta_description", "url_slug", "primary_keyword",
                         "secondary_keywords", "search_intent_classification", "suggested_internal_links",
-                        "image_alt_text", "social_sharing_title", "social_sharing_description", "story_metadata"
+                        "image_alt_text", "social_sharing_title", "social_sharing_description",
+                        "story_metadata", "glossary_words", "sourced_resources"
                     ]
                 }
             }
@@ -1153,6 +1238,17 @@ You must return a raw JSON object containing exactly these fields (no markdown w
         let generatedArticle = null;
         let activeTextModel = null;
         let lastTextError = null;
+        let groundedResources = [];
+
+        const extractGroundingResources = (candidate) => {
+            const chunks = candidate?.groundingMetadata?.groundingChunks || [];
+            return chunks
+                .filter(c => c?.web?.uri && /^https?:\/\//i.test(c.web.uri))
+                .map(c => ({
+                    title: (c.web.title || c.web.uri).trim(),
+                    url: c.web.uri.trim()
+                }));
+        };
 
         for (const modelName of textCandidateModels) {
             try {
@@ -1170,12 +1266,10 @@ You must return a raw JSON object containing exactly these fields (no markdown w
                     }
                 }
                 const candidate = geminiRes?.candidates?.[0];
-                const groundingChunks = candidate?.groundingMetadata?.groundingChunks || [];
-                if (groundingChunks.length > 0) {
-                    const urls = groundingChunks.map(c => c?.web?.uri).filter(Boolean).slice(0, 5);
-                    if (urls.length > 0) {
-                        console.log(`✓ Grounded with ${urls.length} verified source(s): ${urls.join(', ')}`);
-                    }
+                const foundGroundings = extractGroundingResources(candidate);
+                if (foundGroundings.length > 0) {
+                    groundedResources = foundGroundings;
+                    console.log(`✓ Grounded with ${foundGroundings.length} verified source(s): ${foundGroundings.slice(0, 5).map(r => r.url).join(', ')}`);
                 }
                 const rawText = extractCandidateText(candidate);
 
@@ -1207,19 +1301,8 @@ You must return a raw JSON object containing exactly these fields (no markdown w
             throw new Error(`CRITICAL: All Gemini text models failed to generate today's article. Last error: ${lastTextError ? lastTextError.message : 'Unknown error'}`);
         }
 
-        // Programmatic enforcement of Higgsfield affiliate feature on scheduled days
-        if (isHiggsfieldDay && generatedArticle.body && !generatedArticle.body.includes(HIGGSFIELD_AFFILIATE_URL)) {
-            console.log(`Notice: Post body omitted Higgsfield link. Programmatically integrating affiliate link with anchor "${selectedAnchorText}"...`);
-            const endorsementParagraph = `<p>When it comes to visual storytelling, image creation, video workflows, and design integration, I rely heavily on <a href="${HIGGSFIELD_AFFILIATE_URL}" target="_blank" rel="noopener noreferrer">${selectedAnchorText}</a>. With its wide variety of creative AI tools, it acts as a practical creative amplifier in my daily stack.</p>`;
-
-            if (generatedArticle.body.includes('<h3>Frequently Asked Questions</h3>')) {
-                generatedArticle.body = generatedArticle.body.replace('<h3>Frequently Asked Questions</h3>', `${endorsementParagraph}\n<h3>Frequently Asked Questions</h3>`);
-            } else {
-                generatedArticle.body = `${generatedArticle.body}\n${endorsementParagraph}`;
-            }
-        }
-
-        // Programmatic enforcement: all links in blog posts must open in a new tab safely
+        // Programmatic enforcement: all links open in new tab, closing signature, Chello AI sign-off, and Glossary of Resources & Main Words to Remember
+        const escapeHtmlAttr = (s) => String(s || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
         const enforceNewTabLinks = (html) => {
             if (!html) return html;
             return html.replace(/<a\b([^>]*?)>/gi, (match, attrs) => {
@@ -1229,25 +1312,80 @@ You must return a raw JSON object containing exactly these fields (no markdown w
             });
         };
 
-        // Programmatic enforcement of closing signature (bold, italicized, in quotes)
-        if (generatedArticle.body) {
-            generatedArticle.body = enforceNewTabLinks(generatedArticle.body);
-            const signatureCleanRegex = /<p[^>]*>\s*(<strong>|<em>|"|'|“|”)*\s*Much\s*love,?\s*party\s*people!.*?(<\/strong>|<\/em>|"|'|“|”)*\s*<\/p>/gi;
-            generatedArticle.body = generatedArticle.body.replace(signatureCleanRegex, "");
+        const finalizeArticleBody = (articleObj, searchSources = []) => {
+            if (!articleObj || !articleObj.body) return;
 
-            const nakedRegex = /"??Much\s*love,?\s*party\s*people!.*?better!"??/gi;
-            generatedArticle.body = generatedArticle.body.replace(nakedRegex, "");
+            // 1. Higgsfield enforcement on scheduled AI-tool days (3x/week)
+            if (isHiggsfieldDay && !articleObj.body.includes(HIGGSFIELD_AFFILIATE_URL)) {
+                console.log(`Notice: Post body omitted Higgsfield link. Programmatically integrating affiliate link with anchor "${selectedAnchorText}"...`);
+                const endorsementParagraph = `<p>When it comes to visual storytelling, image creation, video workflows, and design integration, I rely heavily on <a href="${HIGGSFIELD_AFFILIATE_URL}" target="_blank" rel="noopener noreferrer">${selectedAnchorText}</a>. With its wide variety of creative AI tools, it acts as a practical creative amplifier in my daily stack.</p>`;
+                if (articleObj.body.includes('<h3>Frequently Asked Questions</h3>')) {
+                    articleObj.body = articleObj.body.replace('<h3>Frequently Asked Questions</h3>', `${endorsementParagraph}\n<h3>Frequently Asked Questions</h3>`);
+                } else {
+                    articleObj.body = `${articleObj.body}\n${endorsementParagraph}`;
+                }
+            }
 
-            generatedArticle.body = generatedArticle.body.trim();
-            generatedArticle.body += `\n<p style="margin-top: 20px; color: var(--color-teal);"><strong><em>"Much love, party people! That was awesome, the next one will only be better!"</em></strong></p>`;
-        }
+            // 2. Strip any duplicate signature, Chello AI sign-off, or glossary before appending canonical blocks
+            let cleaned = articleObj.body;
+            cleaned = cleaned.replace(/<section class="blog-glossary"[\s\S]*?<\/section>/gi, "");
+            cleaned = cleaned.replace(/<p class="chello-ai-signoff"[\s\S]*?<\/p>/gi, "");
+            cleaned = cleaned.replace(/<p[^>]*>\s*(<strong>|<em>|"|'|“|”)*\s*Much\s*love,?\s*party\s*people!.*?(<\/strong>|<\/em>|"|'|“|”)*\s*<\/p>/gi, "");
+            cleaned = cleaned.replace(/"??Much\s*love,?\s*party\s*people!.*?better!"??/gi, "");
+            cleaned = enforceNewTabLinks(cleaned.trim());
+
+            // 3. Collect all direct links to sourced/used external articles (merging JSON sourced_resources, Google Search grounding chunks, and cited body links)
+            const resourceMap = new Map();
+            const addResource = (url, title) => {
+                if (!url || !/^https?:\/\//i.test(url)) return;
+                const trimmedUrl = url.trim();
+                // Skip affiliate/book links if they are promotional rather than sourced articles, or keep all cited external resources cleanly
+                if (trimmedUrl.includes('higgsfield.ai')) return;
+                if (!resourceMap.has(trimmedUrl)) {
+                    resourceMap.set(trimmedUrl, (title || trimmedUrl).replace(/<[^>]+>/g, '').trim());
+                }
+            };
+            if (Array.isArray(articleObj.sourced_resources)) {
+                for (const r of articleObj.sourced_resources) {
+                    if (r && r.url) addResource(r.url, r.title);
+                }
+            }
+            for (const g of searchSources) {
+                addResource(g.url, g.title);
+            }
+            const bodyLinkRegex = /<a\b[^>]*href=["'](https?:\/\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+            let m;
+            while ((m = bodyLinkRegex.exec(cleaned)) !== null) {
+                addResource(m[1], m[2]);
+            }
+
+            // 4. Build Marchello signature + Chello AI sign-off + Glossary of Resources & Main Words to Remember
+            const signatureBlock = `<p style="margin-top: 20px; color: var(--color-teal);"><strong><em>"Much love, party people! That was awesome, the next one will only be better!"</em></strong></p>`;
+            const chelloSignOffBlock = `<p class="chello-ai-signoff" style="margin-top: 14px; font-size: 0.92rem; color: var(--color-gray-steel); border-top: 1px solid var(--color-gray-border); padding-top: 12px;"><em>— Written, sourced, cited, and published by <a href="/chelloai" target="_blank" rel="noopener noreferrer">Chello AI</a>, Marchello Sciortino's creative AI assistant.</em></p>`;
+
+            const wordsHtml = Array.isArray(articleObj.glossary_words) && articleObj.glossary_words.length > 0
+                ? `<h4>Main Words to Remember</h4><ul>${articleObj.glossary_words.map(w => `<li><strong>${escapeHtmlAttr(w.word)}:</strong> ${escapeHtmlAttr(w.definition)}</li>`).join('')}</ul>`
+                : '';
+
+            const resourcesList = [...resourceMap.entries()];
+            const resourcesHtml = resourcesList.length > 0
+                ? `<h4>Sourced Articles &amp; Resources</h4><ul>${resourcesList.map(([u, t]) => `<li><a href="${escapeHtmlAttr(u)}" target="_blank" rel="noopener noreferrer">${escapeHtmlAttr(t)}</a></li>`).join('')}</ul>`
+                : `<h4>Sourced Articles &amp; Resources</h4><p>Original creative narrative — explore more on <a href="/story" target="_blank" rel="noopener noreferrer">Marchello's Story</a> and <a href="/chelloai" target="_blank" rel="noopener noreferrer">Chello AI</a>.</p>`;
+
+            const glossaryBlock = `<section class="blog-glossary" style="margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--color-gray-border);"><h3>Glossary of Resources &amp; Main Words to Remember</h3>${wordsHtml}${resourcesHtml}</section>`;
+
+            articleObj.body = enforceNewTabLinks(`${cleaned}\n${signatureBlock}\n${chelloSignOffBlock}\n${glossaryBlock}`);
+        };
+
+        finalizeArticleBody(generatedArticle, groundedResources);
 
         // Pre-publish Quality-Control Review Gate (Programmatic + Editorial AI Review, up to 2 revision passes; fail-closed)
         console.log("Running pre-publish quality-control review...");
         for (let qcAttempt = 1; qcAttempt <= 3; qcAttempt++) {
             const progQC = runProgrammaticQualityChecks(generatedArticle, {
                 diversityWindow,
-                isHiggsfieldDay
+                isHiggsfieldDay,
+                isLimitationsBookDay
             });
             console.log(`QC Attempt ${qcAttempt} — Programmatic Check: ${progQC.passed ? 'PASS' : 'FAIL'} (${progQC.wordCount} words)`);
             if (progQC.warnings.length > 0) {
@@ -1306,7 +1444,12 @@ Return ONLY the complete, improved raw JSON object matching the exact schema.`;
                     throw revErr;
                 }
             }
-            const revRawText = extractCandidateText(revRes?.candidates?.[0]);
+            const revCandidate = revRes?.candidates?.[0];
+            const revGroundings = extractGroundingResources(revCandidate);
+            if (revGroundings.length > 0) {
+                groundedResources = revGroundings;
+            }
+            const revRawText = extractCandidateText(revCandidate);
             if (!revRawText) {
                 throw new Error("QUALITY CONTROL FAILED — Revision attempt returned empty content.");
             }
@@ -1316,22 +1459,7 @@ Return ONLY the complete, improved raw JSON object matching the exact schema.`;
                 throw new Error("QUALITY CONTROL FAILED — Revised JSON missing title or body.");
             }
             generatedArticle = revised;
-
-            // Re-apply programmatic Higgsfield + signature safeguards on the revised draft
-            if (isHiggsfieldDay && generatedArticle.body && !generatedArticle.body.includes(HIGGSFIELD_AFFILIATE_URL)) {
-                const endorsementParagraph = `<p>When it comes to visual storytelling, image creation, video workflows, and design integration, I rely heavily on <a href="${HIGGSFIELD_AFFILIATE_URL}" target="_blank" rel="noopener noreferrer">${selectedAnchorText}</a>. With its wide variety of creative AI tools, it acts as a practical creative amplifier in my daily stack.</p>`;
-                generatedArticle.body = generatedArticle.body.includes('<h3>Frequently Asked Questions</h3>')
-                    ? generatedArticle.body.replace('<h3>Frequently Asked Questions</h3>', `${endorsementParagraph}\n<h3>Frequently Asked Questions</h3>`)
-                    : `${generatedArticle.body}\n${endorsementParagraph}`;
-            }
-            if (generatedArticle.body) {
-                generatedArticle.body = enforceNewTabLinks(generatedArticle.body);
-                const signatureCleanRegex = /<p[^>]*>\s*(<strong>|<em>|"|'|“|”)*\s*Much\s*love,?\s*party\s*people!.*?(<\/strong>|<\/em>|"|'|“|”)*\s*<\/p>/gi;
-                generatedArticle.body = generatedArticle.body.replace(signatureCleanRegex, "");
-                const nakedRegex = /"??Much\s*love,?\s*party\s*people!.*?better!"??/gi;
-                generatedArticle.body = generatedArticle.body.replace(nakedRegex, "").trim();
-                generatedArticle.body += `\n<p style="margin-top: 20px; color: var(--color-teal);"><strong><em>"Much love, party people! That was awesome, the next one will only be better!"</em></strong></p>`;
-            }
+            finalizeArticleBody(generatedArticle, groundedResources);
         }
 
         // Ensure globally unique URL slug and image filename (preventing overwrites or URL collisions)
@@ -1527,6 +1655,7 @@ if (require.main === module) {
         runProgrammaticQualityChecks,
         runEditorialQualityReview,
         shouldFeatureHiggsfield,
+        shouldFeatureLimitationsBook,
         getHiggsfieldAnchorText
     };
 }
