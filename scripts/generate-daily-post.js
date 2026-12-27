@@ -1033,7 +1033,7 @@ Each post must take the reader through a genuine human arc anchored in a UNIQUE,
      * "Limitations to Liberation" (and its 7 shifts / Limitation Liberation Lifestyle steps) is ONLY referenced once every 7 days. Do NOT mention the book, its steps, or link to limitationstoliberation.com in today's post.`}${isHiggsfieldDay ? `
    - FEATURE AI TOOLS & HIGGSFIELD AI (3x/WEEK SCHEDULED DAY — TODAY IS AN AI TOOLS DAY):
      * Today's post MUST organically discuss AI creative tools and Marchello's go-to AI creative platform: Higgsfield.
-     * Real-World Use & Endorsement: Marchello frequently uses Higgsfield for AI image generation, video creation, workflow integration, and design work. It provides an expansive variety of creative tools that act as an empowering creative amplifier and cognitive prosthetic. Share this genuine recommendation ("I use it all the time and it is very great. With a larger variety of AI creative tools, I recommend this.").
+     * Real-World Use & Endorsement: Marchello relies on Higgsfield regularly for AI image generation, video creation, workflow integration, and design work. It offers a wide variety of creative tools that act as a practical creative amplifier and cognitive prosthetic. Share this authentic personal recommendation in natural, polished prose.
      * Exact Required Link & Anchor: You MUST include this exact link with the designated anchor text: <a href="${HIGGSFIELD_AFFILIATE_URL}" target="_blank" rel="noopener noreferrer">${selectedAnchorText}</a>.
      * Organic Placement: Weave this link naturally into the lesson or action steps where creative systems, visual workflows, or assistive AI tools are discussed.` : `
    - DO NOT TALK ABOUT AI TOOLS TODAY:
@@ -1104,7 +1104,7 @@ Every blog post must be optimized for search engine discoverability (Google, AI-
      - Specific article IDs from the recent posts list above (e.g. "/hub" or linking to previous article IDs like "acceptance", "skydiving", "avatar", "win-matrix").
      Format links as: <a href="/story" target="_blank" rel="noopener noreferrer">my story</a>. ALL links in blog posts (both internal and external) MUST include target="_blank" rel="noopener noreferrer" so they open in a new tab. Do NOT include domain names in internal links.
    - External Links: Include natural links to authoritative external articles/sources used in generating this post${isLimitationsBookDay ? `, plus <a href="https://www.limitationstoliberation.com/" target="_blank" rel="noopener noreferrer">"Limitations to Liberation" book</a>` : ''}${isHiggsfieldDay ? `, plus <a href="${HIGGSFIELD_AFFILIATE_URL}" target="_blank" rel="noopener noreferrer">${selectedAnchorText}</a>` : ''}, or <a href="/accessible-aim" target="_blank" rel="noopener noreferrer">Accessible AIM</a>.
-   - Resonant Conclusion: End with a fresh, emotionally earned closing image or reflection (never a predictable formulaic summary) paired with a natural call-to-action and contextual links. (Note: Do NOT manually write the Chello AI sign-off or the Glossary HTML inside "body"—provide "glossary_words" and "sourced_resources" in the JSON fields and the publisher will format and append the Chello AI sign-off and Glossary of Resources & Main Words to Remember cleanly at the very end.)
+   - Resonant Conclusion: End with a fresh, emotionally earned closing image or reflection (never a predictable formulaic summary) paired with a natural call-to-action and contextual links. (Note: Do NOT manually write the Chello AI sign-off or the Glossary HTML inside "body"—you MUST populate "glossary_words" with 3 to 5 key words and concise definitions from today's story, and "sourced_resources" with clean, direct canonical URLs to the real external articles used in today's story; the publisher will format and append the Chello AI sign-off and Glossary cleanly at the very end.)
 
 Your writing must strictly follow these instructions:
 1. Title Craft: Every blog "title" MUST be short, powerful, enticing, and interest-provoking—like a great song name (ideally 2-6 words, under 50 characters, no clunky colons or long subtitles). Put full SEO keyword phrasing in "meta_title", while keeping the visible "title" magnetic and memorable.
@@ -1198,6 +1198,7 @@ You must return a raw JSON object containing exactly these fields (no markdown w
                         },
                         glossary_words: {
                             type: "array",
+                            minItems: 3,
                             items: {
                                 type: "object",
                                 properties: {
@@ -1312,7 +1313,38 @@ You must return a raw JSON object containing exactly these fields (no markdown w
             });
         };
 
-        const finalizeArticleBody = (articleObj, searchSources = []) => {
+        // Resolve Google Vertex grounding redirect URLs to clean, direct canonical URLs
+        const resolveCanonicalUrl = (rawUrl, depth = 0) => new Promise((resolve) => {
+            if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) return resolve(null);
+            const trimmed = rawUrl.trim();
+            if (!/vertexaisearch\.cloud\.google\.com/i.test(trimmed)) return resolve(trimmed);
+            if (depth >= 4) return resolve(null);
+            try {
+                const u = new URL(trimmed);
+                const req = https.request({
+                    hostname: u.hostname,
+                    path: u.pathname + u.search,
+                    method: 'HEAD',
+                    timeout: 5000,
+                    headers: { 'User-Agent': 'Mozilla/5.0' }
+                }, (res) => {
+                    res.resume();
+                    if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+                        const nextUrl = new URL(res.headers.location, trimmed).toString();
+                        resolve(resolveCanonicalUrl(nextUrl, depth + 1));
+                    } else {
+                        resolve(/vertexaisearch\.cloud\.google\.com/i.test(trimmed) ? null : trimmed);
+                    }
+                });
+                req.on('timeout', () => { req.destroy(); resolve(null); });
+                req.on('error', () => resolve(null));
+                req.end();
+            } catch (_) {
+                resolve(null);
+            }
+        });
+
+        const finalizeArticleBody = async (articleObj, searchSources = []) => {
             if (!articleObj || !articleObj.body) return;
 
             // 1. Higgsfield enforcement on scheduled AI-tool days (3x/week)
@@ -1334,29 +1366,36 @@ You must return a raw JSON object containing exactly these fields (no markdown w
             cleaned = cleaned.replace(/"??Much\s*love,?\s*party\s*people!.*?better!"??/gi, "");
             cleaned = enforceNewTabLinks(cleaned.trim());
 
-            // 3. Collect all direct links to sourced/used external articles (merging JSON sourced_resources, Google Search grounding chunks, and cited body links)
+            // 3. Collect clean, direct canonical URLs for articles actually cited/sourced in THIS draft
             const resourceMap = new Map();
-            const addResource = (url, title) => {
+            const addResource = async (url, title) => {
                 if (!url || !/^https?:\/\//i.test(url)) return;
-                const trimmedUrl = url.trim();
-                // Skip affiliate/book links if they are promotional rather than sourced articles, or keep all cited external resources cleanly
-                if (trimmedUrl.includes('higgsfield.ai')) return;
-                if (!resourceMap.has(trimmedUrl)) {
-                    resourceMap.set(trimmedUrl, (title || trimmedUrl).replace(/<[^>]+>/g, '').trim());
+                const resolved = await resolveCanonicalUrl(url.trim());
+                if (!resolved || /vertexaisearch\.cloud\.google\.com/i.test(resolved)) return;
+                if (resolved.includes('higgsfield.ai')) return;
+                if (!resourceMap.has(resolved)) {
+                    resourceMap.set(resolved, (title || resolved).replace(/<[^>]+>/g, '').trim());
                 }
             };
             if (Array.isArray(articleObj.sourced_resources)) {
                 for (const r of articleObj.sourced_resources) {
-                    if (r && r.url) addResource(r.url, r.title);
+                    if (r && r.url) await addResource(r.url, r.title);
                 }
             }
-            for (const g of searchSources) {
-                addResource(g.url, g.title);
-            }
             const bodyLinkRegex = /<a\b[^>]*href=["'](https?:\/\/[^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+            const bodyLinks = [];
             let m;
             while ((m = bodyLinkRegex.exec(cleaned)) !== null) {
-                addResource(m[1], m[2]);
+                bodyLinks.push([m[1], m[2]]);
+            }
+            for (const [u, t] of bodyLinks) {
+                await addResource(u, t);
+            }
+            // Only fall back to resolved grounding chunks if no explicit external article URLs were cited
+            if (resourceMap.size === 0 && Array.isArray(searchSources)) {
+                for (const g of searchSources.slice(0, 4)) {
+                    await addResource(g.url, g.title);
+                }
             }
 
             // 4. Build Marchello signature + Chello AI sign-off + Glossary of Resources & Main Words to Remember
@@ -1377,7 +1416,7 @@ You must return a raw JSON object containing exactly these fields (no markdown w
             articleObj.body = enforceNewTabLinks(`${cleaned}\n${signatureBlock}\n${chelloSignOffBlock}\n${glossaryBlock}`);
         };
 
-        finalizeArticleBody(generatedArticle, groundedResources);
+        await finalizeArticleBody(generatedArticle, groundedResources);
 
         // Pre-publish Quality-Control Review Gate (Programmatic + Editorial AI Review, up to 2 revision passes; fail-closed)
         console.log("Running pre-publish quality-control review...");
@@ -1445,10 +1484,8 @@ Return ONLY the complete, improved raw JSON object matching the exact schema.`;
                 }
             }
             const revCandidate = revRes?.candidates?.[0];
-            const revGroundings = extractGroundingResources(revCandidate);
-            if (revGroundings.length > 0) {
-                groundedResources = revGroundings;
-            }
+            // Replace (never carry over stale) grounding resources for the revised draft
+            groundedResources = extractGroundingResources(revCandidate);
             const revRawText = extractCandidateText(revCandidate);
             if (!revRawText) {
                 throw new Error("QUALITY CONTROL FAILED — Revision attempt returned empty content.");
@@ -1459,7 +1496,7 @@ Return ONLY the complete, improved raw JSON object matching the exact schema.`;
                 throw new Error("QUALITY CONTROL FAILED — Revised JSON missing title or body.");
             }
             generatedArticle = revised;
-            finalizeArticleBody(generatedArticle, groundedResources);
+            await finalizeArticleBody(generatedArticle, groundedResources);
         }
 
         // Ensure globally unique URL slug and image filename (preventing overwrites or URL collisions)
